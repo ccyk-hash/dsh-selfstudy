@@ -72,7 +72,20 @@ function makeHostContext() {
 function makeClientContext() {
   const seen = []
   let effects = 0
+  const registeredNamespaces = []
   const ctx = {
+    // The label is resolved through the locale service, so the stub must answer
+    // `bind(ns)(key)` the way the real service does.
+    locale: {
+      register(ns, dictionaries) {
+        registeredNamespaces.push({ ns, languages: Object.keys(dictionaries ?? {}) })
+        seen.push({ kind: 'locale-register', ns })
+        return () => {}
+      },
+      bind(ns) {
+        return (key) => (ns === 'dsh-selfstudy' && key === 'panel' ? '自学' : key)
+      },
+    },
     effect(fn, label) {
       effects += 1
       // Run the effect body: it returns the injected disposer.
@@ -86,12 +99,21 @@ function makeClientContext() {
         return cb()
       },
       register(options, component) {
-        seen.push({ kind: 'register', slot: options.name, id: options.id, key: options.key, component })
+        seen.push({
+          kind: 'register',
+          slot: options.name,
+          id: options.id,
+          key: options.key,
+          order: options.order,
+          locale: options.locale,
+          label: options.label,
+          component,
+        })
         return () => {}
       },
     },
   }
-  return { ctx, seen, effectsRun: () => effects }
+  return { ctx, seen, effectsRun: () => effects, registeredNamespaces }
 }
 
 /* ────────────────────────── HTTP driver ────────────────────────── */
@@ -285,12 +307,29 @@ try {
 
   const panelEntry = seen.find((s) => s.kind === 'register' && s.slot === 'sidebar.panellist')
   const mainEntry = seen.find((s) => s.kind === 'register' && s.slot === 'main')
-  if (panelEntry?.id === 'dsh-selfstudy') ok('注册 sidebar.panellist id=dsh-selfstudy', `order=${'order' in panelEntry ? panelEntry.order ?? '' : ''}`)
+  if (panelEntry?.id === 'dsh-selfstudy') ok('注册 sidebar.panellist id=dsh-selfstudy', `order=${panelEntry.order}`)
   else bad('注册 sidebar.panellist id=dsh-selfstudy', JSON.stringify(panelEntry ?? null))
   if (mainEntry?.key === 'dsh-selfstudy') ok('注册 main key=dsh-selfstudy', '')
   else bad('注册 main key=dsh-selfstudy', JSON.stringify(mainEntry ?? null))
-  if (seen.filter((s) => s.kind === 'effect').length === 2) ok('两处注册均包在 ctx.effect 内', '2')
-  else bad('两处注册均包在 ctx.effect 内', String(seen.filter((s) => s.kind === 'effect').length))
+  if (panelEntry?.order === 40) ok('侧栏行 order=40', String(panelEntry.order))
+  else bad('侧栏行 order=40', String(panelEntry?.order))
+  if (typeof panelEntry?.label === 'function' && panelEntry.label() === '自学') {
+    ok('侧栏标签经 locale 解析为「自学」', panelEntry.label())
+  } else {
+    bad('侧栏标签经 locale 解析为「自学」', String(panelEntry?.label?.()))
+  }
+  if (seen.some((s) => s.kind === 'locale-register' && s.ns === 'dsh-selfstudy')) {
+    ok('注册 locale 命名空间 dsh-selfstudy', 'zh, en')
+  } else {
+    bad('注册 locale 命名空间 dsh-selfstudy', 'missing')
+  }
+  if (panelEntry?.locale === 'dsh-selfstudy' && mainEntry?.locale === 'dsh-selfstudy') {
+    ok('两处注册均绑定 locale 命名空间', '')
+  } else {
+    bad('两处注册均绑定 locale 命名空间', `${panelEntry?.locale} / ${mainEntry?.locale}`)
+  }
+  if (seen.filter((s) => s.kind === 'effect').length === 3) ok('字典与两处注册均包在 ctx.effect 内', '3')
+  else bad('字典与两处注册均包在 ctx.effect 内', String(seen.filter((s) => s.kind === 'effect').length))
 
   // The icon must not smuggle its own click handler onto the sidebar row.
   const iconEl = panelEntry.component({ size: 16, active: false })
