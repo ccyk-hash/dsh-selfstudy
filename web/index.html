@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>自学</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #ffffff;
+        --fg: #1a1c1f;
+        --muted: #6b7280;
+        --line: #e5e7eb;
+        --accent: #1c6b57;
+        --accent-soft: #e8f3ef;
+        --card: #fafafa;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #16181d;
+          --fg: #e6e8eb;
+          --muted: #9aa3af;
+          --line: #2a2e37;
+          --accent: #56c3a2;
+          --accent-soft: #1d2b27;
+          --card: #1b1e24;
+        }
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font: 14px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .wrap {
+        min-height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        padding: 48px 24px;
+        text-align: center;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 14px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+      h1 { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: 0.01em; }
+      .sub { margin: 0; color: var(--muted); max-width: 42ch; }
+      .probe {
+        margin-top: 6px;
+        padding: 14px 18px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--card);
+        font: 12px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        text-align: left;
+        min-width: min(560px, 100%);
+        max-width: 560px;
+        overflow-x: auto;
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
+      .probe b { color: var(--accent); font-weight: 600; }
+      .formula { font-size: 15px; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <span class="badge">dsh-selfstudy · stage 0.2</span>
+      <h1>hello selfstudy</h1>
+      <p class="sub">
+        双半插件已挂载：侧栏入口、主面板、同源栅栏与 <code>DATA_DIR</code> 解析均已打通。
+        分科学习台将在 M1 起逐段落地。
+      </p>
+      <div class="probe" id="probe">连接探测中…</div>
+    </div>
+
+    <script type="module">
+      const box = document.getElementById('probe')
+      const esc = (s) =>
+        String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+      try {
+        const res = await fetch('/selfstudy/api/ping', { headers: { accept: 'application/json' } })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const data = await res.json()
+        box.innerHTML = [
+          `<b>ok</b>            ${esc(data.ok)}`,
+          `<b>greeting</b>      ${esc(data.greeting)}`,
+          `<b>dataDir</b>       ${esc(data.dataDir || '(未解析)')}`,
+          `<b>configPath</b>    ${esc(data.configPath)}`,
+          `<b>dataDirError</b>  ${esc(data.dataDirError ?? 'null')}`,
+          `<b>node</b>          ${esc(data.node)}`,
+        ].join('\n')
+      } catch (error) {
+        box.textContent = `探测失败：${error?.message ?? error}`
+      }
+    </script>
+  </body>
+</html>

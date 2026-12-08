@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Self-study desk">
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="#1c6b57"/>
+  <rect x="26" y="34" width="52" height="66" rx="6" fill="#f2f7f4" transform="rotate(-8 52 67)"/>
+  <rect x="50" y="28" width="52" height="66" rx="6" fill="#ffffff" transform="rotate(6 76 61)"/>
+  <g stroke="#1c6b57" stroke-width="4" stroke-linecap="round" opacity="0.55">
+    <path d="M62 46 L92 46"/>
+    <path d="M61 58 L92 58"/>
+    <path d="M60 70 L84 70"/>
+  </g>
+  <circle cx="96" cy="94" r="15" fill="#f5b544"/>
+  <path d="M96 86 L96 102 M88 94 L104 94" stroke="#1c6b57" stroke-width="4" stroke-linecap="round"/>
+</svg>

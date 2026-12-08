@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Self-study desk",
+    "description": "A per-subject study desk in the sidebar: spaced-repetition review, a card pool, mistakes, a source vault and pre-exam paper generation, all stored locally on your D: drive. Click the 自学 icon in the sidebar rail to open the desk in the main column; the panel is an iframe over /selfstudy, so it keeps its own styles and fonts. Data lives under the dataDir path in C:\\Users\\<you>\\.dsh\\dsh-study\\config.json and never leaves the machine; nothing is sent to a model unless you press an AI action, and the offline parts keep working with no model configured. Turning the plugin off removes the sidebar entry and hides /selfstudy without touching your data.",
+    "detail": "docs/DETAIL.md"
+  }
+}

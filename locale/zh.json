@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "自学",
+    "description": "侧栏里的分科学习台：间隔复习、题库、错题本、资料金库与考前出卷，数据全部落在本机 D 盘。点侧栏栏位里的「自学」图标即可在主栏打开；面板是 /selfstudy 上的独立 iframe，样式与字体和宿主完全隔离。数据存放路径写在 C:\\Users\\<你>\\.dsh\\dsh-study\\config.json 的 dataDir 里，不出本机；除非你主动点 AI 动作，否则不会向模型发送任何内容，未配置模型时离线功能照常可用。关掉插件只会移除侧栏入口并隐藏 /selfstudy，你的数据不受影响。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

@@ -1,0 +1,39 @@
+# 依赖与构建产物
+node_modules/
+dist/
+*.tgz
+
+# 个人数据与数据库（严禁入库）
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+backup/
+
+# 本地引擎与虚拟环境
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# 资料原文与扫描件（体积大且含版权内容）
+*.pdf
+*.PDF
+*.docx
+*.doc
+*.pptx
+*.ppt
+*.zip
+!assets/**/*.zip
+
+# 运行时杂项
+*.log
+*.spv
+*.sps
+.DS_Store
+Thumbs.db
+_tmp/
+_assetsrc/
+.cache/
