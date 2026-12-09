@@ -220,7 +220,10 @@ try {
 // 4. Index page is the desk, not the diagnostic page.
 try {
   const res = await request(route, { url: '/selfstudy/' })
-  if (res.status === 200 && res.body.includes('hello selfstudy')) {
+  // The desk marker has to be something only web/index.html carries: the
+  // diagnostic fallback page has no subject switcher and no tab shell.
+  const isDesk = res.body.includes('id="subjectSel"') && res.body.includes('data-tab="today"')
+  if (res.status === 200 && isDesk) {
     ok('/selfstudy/ 返回 web/index.html', `${res.body.length} B`)
   } else {
     bad('/selfstudy/ 返回 web/index.html', `${res.status} ${res.body.slice(0, 100)}`)

@@ -1,0 +1,190 @@
+#!/usr/bin/env node
+/**
+ * 1.3 前端验收夹具服务。
+ *
+ * DSH host 的 `/selfstudy` 路由在 `connection` 信任栅栏后面，未带宿主会话
+ * cookie 的请求一律 401。浏览器验收因此需要绕开那道栅栏——但不是绕开插件
+ * 逻辑：这里复用的是同一份 `lib/study.js`、同一份 `web/index.html`、同一套
+ * `assets/`，只把宿主认证换成「本地回环 + 无认证」。
+ *
+ * 数据库用**副本**：验收会真的审核、评分、撤销，不能碰 `data/study.db`。
+ *
+ * 用法：node scripts/serve-desk.mjs [--port 4180] [--db <study.db>]
+ */
+import { createServer } from 'node:http'
+import { createReadStream, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { extname, join, normalize, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { dirname } from 'node:path'
+import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
+
+import { openStudyDb } from '../lib/db.js'
+import {
+  listSubjects, subjectDashboard, listCards, auditQueue, reviewQueue,
+  applyAudit, gradeCard, undoReview, reviewStreak, setStudyPhase,
+} from '../lib/study.js'
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const args = process.argv.slice(2)
+const argOf = (name, fallback) => {
+  const i = args.indexOf(name)
+  return i >= 0 && args[i + 1] ? args[i + 1] : fallback
+}
+const PORT = Number(argOf('--port', '4180'))
+const SOURCE = resolve(argOf('--db', 'D:/dsh/selfstudy/data/study.db'))
+
+const MIME = new Map(Object.entries({
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.svg': 'image/svg+xml',
+  '.map': 'application/json; charset=utf-8',
+}))
+
+if (!existsSync(SOURCE)) {
+  console.error(`源库不存在：${SOURCE}`)
+  process.exit(1)
+}
+
+const dir = mkdtempSync(join(tmpdir(), 'dsh-desk-serve-'))
+const dbPath = join(dir, 'study.db')
+{
+  const src = new DatabaseSync(SOURCE)
+  src.exec(`VACUUM INTO '${dbPath.replace(/\\/g, '/')}'`)
+  src.close()
+}
+const { db } = openStudyDb(dir)
+
+const sendJson = (res, status, payload) => {
+  const body = JSON.stringify(payload)
+  res.statusCode = status
+  res.setHeader('content-type', 'application/json; charset=utf-8')
+  res.setHeader('cache-control', 'no-store')
+  res.end(body)
+}
+
+const sendFile = async (res, root, rel) => {
+  const cleaned = normalize(decodeURIComponent(rel)).replace(/^[/\\]+/, '')
+  const target = resolve(root, cleaned)
+  if (target !== resolve(root) && !target.startsWith(resolve(root) + sep)) {
+    res.statusCode = 403
+    res.end('forbidden')
+    return
+  }
+  try {
+    if (!statSync(target).isFile()) throw new Error('not a file')
+  } catch {
+    res.statusCode = 404
+    res.end('not found')
+    return
+  }
+  res.statusCode = 200
+  res.setHeader('content-type', MIME.get(extname(target).toLowerCase()) ?? 'application/octet-stream')
+  res.setHeader('cache-control', 'no-cache')
+  createReadStream(target).pipe(res)
+}
+
+const readBody = async (req) => {
+  const chunks = []
+  for await (const c of req) chunks.push(c)
+  const text = Buffer.concat(chunks).toString('utf8')
+  return text.trim() ? JSON.parse(text) : {}
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost')
+  const path = url.pathname
+
+  try {
+    if (path === '/') {
+      res.statusCode = 302
+      res.setHeader('location', '/selfstudy/')
+      res.end()
+      return
+    }
+    if (path === '/selfstudy') {
+      res.statusCode = 308
+      res.setHeader('location', '/selfstudy/')
+      res.end()
+      return
+    }
+    if (!path.startsWith('/selfstudy')) {
+      res.statusCode = 404
+      res.end('not found')
+      return
+    }
+    const rest = path.slice('/selfstudy'.length).replace(/^\/+/, '')
+
+    if (rest.startsWith('api/')) {
+      const route = rest.slice(4)
+      const isRead = req.method === 'GET' || req.method === 'HEAD'
+      const q = url.searchParams
+
+      if (route === 'subjects' && isRead) {
+        sendJson(res, 200, { subjects: listSubjects(db), streak: reviewStreak(db) })
+        return
+      }
+      if (route === 'dashboard' && isRead) {
+        const subjectId = q.get('subject') ?? ''
+        if (!subjectId) return sendJson(res, 400, { ok: false, error: '缺少 subject' })
+        return sendJson(res, 200, subjectDashboard(db, subjectId))
+      }
+      if (route === 'audit-queue' && isRead) {
+        return sendJson(res, 200, { cards: auditQueue(db, q.get('subject') ?? '', Number(q.get('limit') ?? 20)) })
+      }
+      if (route === 'review-queue' && isRead) {
+        return sendJson(res, 200, { cards: reviewQueue(db, q.get('subject') ?? '', Number(q.get('limit') ?? 30)) })
+      }
+      if (route === 'cards' && isRead) {
+        return sendJson(res, 200, listCards(db, {
+          subjectId: q.get('subject') ?? '', audit: q.get('audit') ?? '', q: q.get('q') ?? '',
+          limit: Number(q.get('limit') ?? 50), offset: Number(q.get('offset') ?? 0),
+        }))
+      }
+      if (route === 'audit' && req.method === 'POST') {
+        return sendJson(res, 200, { ok: true, ...applyAudit(db, await readBody(req)) })
+      }
+      if (route === 'grade' && req.method === 'POST') {
+        return sendJson(res, 200, { ok: true, ...gradeCard(db, await readBody(req)) })
+      }
+      if (route === 'undo' && req.method === 'POST') {
+        return sendJson(res, 200, { ok: true, ...undoReview(db, await readBody(req)) })
+      }
+      if (route === 'phase' && req.method === 'POST') {
+        return sendJson(res, 200, { ok: true, ...setStudyPhase(db, await readBody(req)) })
+      }
+      return sendJson(res, 404, { ok: false, error: `未知接口 ${req.method} ${route}` })
+    }
+
+    if (rest === '' || rest === 'index.html') {
+      return sendFile(res, join(ROOT, 'web'), 'index.html')
+    }
+    if (rest === 'assets' || rest.startsWith('assets/')) {
+      return sendFile(res, join(ROOT, 'assets'), rest.slice('assets'.length).replace(/^\/+/, ''))
+    }
+    return sendFile(res, join(ROOT, 'web'), rest)
+  } catch (error) {
+    if (!res.headersSent) sendJson(res, 400, { ok: false, error: String(error?.message ?? error) })
+    else res.destroy()
+  }
+})
+
+server.listen(PORT, '127.0.0.1', () => {
+  console.log(`desk fixture → http://127.0.0.1:${PORT}/selfstudy/`)
+  console.log(`  db copy: ${dbPath}`)
+})
+
+const shutdown = () => {
+  try { db.close() } catch { /* closed */ }
+  try { rmSync(dir, { recursive: true, force: true }) } catch { /* best effort */ }
+  process.exit(0)
+}
+process.on('SIGINT', shutdown)
+process.on('SIGTERM', shutdown)
