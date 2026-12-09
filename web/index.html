@@ -279,6 +279,86 @@
       .selfcheck .row { display: grid; grid-template-columns: 120px 1fr; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
       .selfcheck .row:first-of-type { border-top: none; }
       .selfcheck .row > .k { color: var(--muted); font-size: 12px; }
+
+      /* ── 资料（M2.1 导入 / 版本治理） ────────────────────────── */
+      .split { display: grid; grid-template-columns: minmax(320px, 420px) 1fr; gap: 16px; align-items: start; }
+      @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
+      .pane { border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+      .pane > header {
+        display: flex; gap: 8px; align-items: center;
+        padding: 10px 14px; border-bottom: 1px solid var(--line);
+        font-size: 12px; color: var(--muted); font-weight: 600;
+      }
+      .pane > .body { padding: 10px 14px; }
+      .reslist { list-style: none; margin: 0; padding: 0; }
+      .reslist li {
+        display: grid; grid-template-columns: 1fr auto; gap: 4px 10px;
+        padding: 9px 14px; border-bottom: 1px solid var(--line-soft); cursor: pointer;
+      }
+      .reslist li:last-child { border-bottom: none; }
+      .reslist li[aria-selected="true"] { background: var(--accent-soft); }
+      .reslist .t { font-size: 13px; font-weight: 600; }
+      .reslist .m { grid-column: 1 / -1; font-size: 11px; color: var(--muted); }
+      .reslist .st { font-size: 11px; }
+      .st.canonical { color: var(--ok); }
+      .st.supplement { color: var(--accent); }
+      .st.archived { color: var(--muted); text-decoration: line-through; }
+      .unitlist { list-style: none; margin: 0; padding: 0; }
+      .unitlist li {
+        display: grid; grid-template-columns: 52px 1fr auto; gap: 10px;
+        padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size: 13px;
+      }
+      .unitlist li:last-child { border-bottom: none; }
+      .unitlist .pg { font: 11px/1.7 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); }
+      .unitlist .ut { font-size: 11px; color: var(--muted); }
+      .reader { max-height: 62vh; overflow: auto; padding: 4px 2px; }
+      .reader h1 { font-size: 17px; margin: 18px 0 8px; }
+      .reader h2 { font-size: 15px; margin: 18px 0 8px; }
+      .reader h3 { font-size: 14px; margin: 16px 0 6px; }
+      .reader p { margin: 8px 0; }
+      .reader img { max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
+      .reader table { margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; }
+      .reader blockquote { margin: 10px 0; padding: 6px 12px; border-left: 3px solid var(--line); color: var(--muted); }
+      .reader .anchor { display: block; font: 11px/1.6 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); opacity: 0.7; }
+      .drop {
+        border: 1px dashed var(--line); border-radius: 10px; padding: 14px;
+        text-align: center; color: var(--muted); font-size: 12px;
+      }
+      .drop.hot { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+      .field { display: grid; gap: 4px; }
+      .field > span { font-size: 12px; color: var(--muted); }
+      .field input, .field select {
+        padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px;
+        background: var(--bg); color: inherit; font-size: 13px;
+      }
+      .formgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .formgrid .wide { grid-column: 1 / -1; }
+
+      /* 冲突弹窗：与全屏流分开，因为它要盖在页面上而不是替换页面 */
+      .modal {
+        position: fixed; inset: 0; z-index: 70;
+        display: grid; place-items: center; padding: 20px;
+        background: rgba(16, 24, 40, 0.45);
+      }
+      .modal[hidden] { display: none; }
+      .modal .sheet {
+        width: min(560px, 100%); max-height: 86vh; overflow: auto;
+        background: var(--bg); border: 1px solid var(--line);
+        border-radius: 14px; box-shadow: var(--shadow); padding: 20px 22px;
+      }
+      .modal h3 { margin: 0 0 6px; font-size: 16px; }
+      .modal .choices { display: grid; gap: 8px; margin: 16px 0 6px; }
+      .modal .choice {
+        display: grid; grid-template-columns: auto 1fr; gap: 10px;
+        padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
+      }
+      .modal .choice:hover { border-color: var(--accent); }
+      .modal .choice input { margin-top: 3px; }
+      .modal .choice .d { font-size: 12px; color: var(--muted); }
+      .modal .foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+      .kv { display: grid; grid-template-columns: 88px 1fr; gap: 4px 10px; font-size: 12px; margin: 10px 0; }
+      .kv .k { color: var(--muted); }
+      .kv .v { font-family: ui-monospace, Menlo, Consolas, monospace; word-break: break-all; }
     </style>
   </head>
   <body>
@@ -301,6 +381,7 @@
       <button role="tab" data-tab="audit" aria-selected="false">审核<span class="count" id="tabAuditCount">0</span></button>
       <button role="tab" data-tab="review" aria-selected="false">复习<span class="count" id="tabReviewCount">0</span></button>
       <button role="tab" data-tab="cards" aria-selected="false">题库</button>
+      <button role="tab" data-tab="docs" aria-selected="false">资料</button>
     </nav>
 
     <main>
@@ -385,6 +466,74 @@
           <div class="row"><div class="k">SMILES 结构式</div><div class="md" id="sc3"></div></div>
         </details>
       </section>
+      <!-- 资料 -->
+      <section id="panel-docs" hidden>
+        <div class="split">
+          <div>
+            <div class="pane">
+              <header>导入</header>
+              <div class="body">
+                <div class="formgrid">
+                  <label class="field">
+                    <span>资料类型</span>
+                    <select id="impRole">
+                      <option value="textbook">教材</option>
+                      <option value="slides">课件</option>
+                      <option value="notes">笔记</option>
+                      <option value="exam_sample">样卷</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>页码偏移</span>
+                    <input id="impOffset" type="number" value="0" step="1" />
+                  </label>
+                  <label class="field wide">
+                    <span>标题（留空取文件名）</span>
+                    <input id="impTitle" type="text" placeholder="例如 微积分专题_扫描版" />
+                  </label>
+                  <label class="field wide">
+                    <span>源文件路径（D 盘）</span>
+                    <input id="impPath" type="text" placeholder="D:\...\book.pdf" />
+                  </label>
+                </div>
+                <div class="drop" id="impDrop" style="margin-top: 10px">
+                  把 PDF / MD / HTML / DOCX 拖到这里，或在上方填路径
+                </div>
+                <div class="toolbar" style="margin-top: 10px; margin-bottom: 0">
+                  <button class="primary" id="impGo">检查并导入</button>
+                  <span class="note" id="impHint">先预检，冲突会在弹窗里确认</span>
+                </div>
+                <p class="note" id="impLog" style="margin-bottom: 0; white-space: pre-wrap"></p>
+              </div>
+            </div>
+
+            <div class="pane" style="margin-top: 14px">
+              <header>
+                金库
+                <span class="spacer" style="flex: 1"></span>
+                <label class="note" style="display: flex; gap: 5px; align-items: center">
+                  <input type="checkbox" id="resArchived" /> 含归档
+                </label>
+              </header>
+              <ul class="reslist" id="resList"></ul>
+            </div>
+          </div>
+
+          <div class="pane">
+            <header>
+              <span id="unitHead">单元</span>
+              <span class="spacer" style="flex: 1"></span>
+              <button id="unitRepair" title="按内容哈希扫描并修复断链指针">修复断链</button>
+            </header>
+            <div class="body">
+              <ul class="unitlist" id="unitList"></ul>
+              <div class="reader" id="unitReader" hidden></div>
+              <div class="empty" id="unitEmpty">左侧选一份资料</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
     </main>
 
     <!-- 全屏流 -->
@@ -415,6 +564,20 @@
               <button id="ovEditCancel">取消</button>
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 导入冲突确认（版本治理） -->
+    <div class="modal" id="conflictModal" hidden role="dialog" aria-modal="true" aria-labelledby="cmTitle">
+      <div class="sheet">
+        <h3 id="cmTitle">同名资料已存在</h3>
+        <p class="note" id="cmSub"></p>
+        <div class="kv" id="cmKv"></div>
+        <div class="choices" id="cmChoices"></div>
+        <div class="foot">
+          <button id="cmCancel">取消</button>
+          <button class="primary" id="cmOk">按所选方式导入</button>
         </div>
       </div>
     </div>
@@ -668,17 +831,336 @@
         $('nextPage').disabled = state.cards.offset + state.cards.limit >= data.total
       }
 
+      /* ── 资料：金库浏览 / 单元阅读 / 导入 ──────────────────── */
+
+      /** 极小 Markdown 渲染：标题、段落、列表、引用、代码、表格、图片、公式。 */
+      function renderMarkdown(host, text, baseUrl) {
+        const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n')
+        host.textContent = ''
+        let i = 0
+        const inline = (s) => esc(s)
+          .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, src) =>
+            `<img alt="${alt}" src="${esc(resolveRel(baseUrl, src))}" loading="lazy">`)
+          .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, href) =>
+            `<a href="${esc(href)}" target="_blank" rel="noreferrer">${label}</a>`)
+          .replace(/`([^`]+)`/g, '<code>$1</code>')
+          .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+          .replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+
+        while (i < lines.length) {
+          const line = lines[i]
+          if (/^\s*$/.test(line)) { i += 1; continue }
+
+          const anchor = /^<!--\s*page:(\d+)\s*-->$/.exec(line.trim())
+          if (anchor) {
+            const tag = document.createElement('span')
+            tag.className = 'anchor'
+            tag.textContent = `第 ${anchor[1]} 页`
+            host.appendChild(tag)
+            i += 1
+            continue
+          }
+
+          const head = /^(#{1,6})\s+(.*)$/.exec(line)
+          if (head) {
+            const h = document.createElement(`h${Math.min(head[1].length, 3)}`)
+            h.innerHTML = inline(head[2])
+            host.appendChild(h)
+            i += 1
+            continue
+          }
+
+          if (/^```/.test(line)) {
+            const fence = line.slice(3).trim()
+            const body = []
+            i += 1
+            while (i < lines.length && !/^```/.test(lines[i])) { body.push(lines[i]); i += 1 }
+            i += 1
+            if (fence === 'smiles') {
+              const box = document.createElement('div')
+              box.className = 'smiles'
+              host.appendChild(box)
+              drawSmiles(body.join('\n').trim(), box)
+            } else {
+              const pre = document.createElement('pre')
+              const code = document.createElement('code')
+              code.textContent = body.join('\n')
+              pre.appendChild(code)
+              host.appendChild(pre)
+            }
+            continue
+          }
+
+          if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1] ?? '')) {
+            const rows = []
+            while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
+              rows.push(lines[i].trim().slice(1, -1).split('|').map((c) => c.trim()))
+              i += 1
+            }
+            const table = document.createElement('table')
+            const thead = document.createElement('thead')
+            const htr = document.createElement('tr')
+            for (const cell of rows[0]) {
+              const th = document.createElement('th')
+              th.innerHTML = inline(cell)
+              htr.appendChild(th)
+            }
+            thead.appendChild(htr)
+            table.appendChild(thead)
+            const tbody = document.createElement('tbody')
+            for (const row of rows.slice(2)) {
+              const tr = document.createElement('tr')
+              for (const cell of row) {
+                const td = document.createElement('td')
+                td.innerHTML = inline(cell)
+                tr.appendChild(td)
+              }
+              tbody.appendChild(tr)
+            }
+            table.appendChild(tbody)
+            host.appendChild(table)
+            continue
+          }
+
+          if (/^\s*([-*+]|\d+\.)\s+/.test(line)) {
+            const ordered = /^\s*\d+\./.test(line)
+            const list = document.createElement(ordered ? 'ol' : 'ul')
+            while (i < lines.length && /^\s*([-*+]|\d+\.)\s+/.test(lines[i])) {
+              const li = document.createElement('li')
+              li.innerHTML = inline(lines[i].replace(/^\s*([-*+]|\d+\.)\s+/, ''))
+              list.appendChild(li)
+              i += 1
+            }
+            host.appendChild(list)
+            continue
+          }
+
+          if (/^\s*>/.test(line)) {
+            const quote = document.createElement('blockquote')
+            const body = []
+            while (i < lines.length && /^\s*>/.test(lines[i])) {
+              body.push(lines[i].replace(/^\s*>\s?/, ''))
+              i += 1
+            }
+            quote.innerHTML = inline(body.join(' '))
+            host.appendChild(quote)
+            continue
+          }
+
+          const para = []
+          while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^(#{1,6}\s|```|<!--\s*page:|>\s*)/.test(lines[i])) {
+            para.push(lines[i])
+            i += 1
+          }
+          if (para.length === 0) { i += 1; continue }
+          const p = document.createElement('p')
+          p.innerHTML = inline(para.join(' '))
+          host.appendChild(p)
+        }
+
+        if (window.renderMathInElement) {
+          try {
+            window.renderMathInElement(host, {
+              delimiters: [
+                { left: '$$', right: '$$', display: true },
+                { left: '$', right: '$', display: false },
+                { left: '\\(', right: '\\)', display: false },
+              ],
+              throwOnError: false,
+              ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'],
+            })
+          } catch (error) { console.warn('[selfstudy] katex render failed', error) }
+        }
+      }
+
+      /** 把单元 md 里的相对图片路径解析到金库 URL。 */
+      function resolveRel(baseUrl, src) {
+        if (/^[a-z]+:|^\//i.test(src)) return src
+        const dir = baseUrl.endsWith('/') ? baseUrl : baseUrl.slice(0, baseUrl.lastIndexOf('/') + 1)
+        return dir + src.replace(/^\.\//, '')
+      }
+
+      const vaultUrl = (subjectId, relPath) =>
+        `./vault/${encodeURIComponent(subjectId)}/${String(relPath).split('/').map(encodeURIComponent).join('/')}`
+
+      const state_docs = { resources: [], current: null, units: [] }
+      const ROLE_LABEL = { textbook: '教材', slides: '课件', notes: '笔记', exam_sample: '样卷' }
+
+      async function loadResources() {
+        if (!state.subjectId) return
+        const archived = $('resArchived').checked ? '&archived=1' : ''
+        const data = await api(`resources?subject=${encodeURIComponent(state.subjectId)}${archived}`)
+        state_docs.resources = data.resources
+        const list = $('resList')
+        list.textContent = ''
+        if (data.resources.length === 0) {
+          const li = document.createElement('li')
+          li.className = 'note'
+          li.textContent = '本科还没有资料'
+          list.appendChild(li)
+          return
+        }
+        for (const r of data.resources) {
+          const li = document.createElement('li')
+          li.dataset.id = r.id
+          li.setAttribute('aria-selected', String(state_docs.current?.id === r.id))
+          li.innerHTML = `
+            <span class="t">${esc(r.title)}</span>
+            <span class="st ${esc(r.status)}">v${esc(r.version)}</span>
+            <span class="m">${esc(ROLE_LABEL[r.docRole] ?? r.docRole)} · ${esc(r.units)} 单元 · ${esc(r.sourceFormat)}</span>`
+          li.addEventListener('click', () => selectResource(r))
+          list.appendChild(li)
+        }
+        if (!state_docs.current || !data.resources.some((r) => r.id === state_docs.current.id)) {
+          await selectResource(data.resources[0])
+        }
+      }
+
+      async function selectResource(resource) {
+        state_docs.current = resource
+        for (const li of document.querySelectorAll('#resList li')) {
+          li.setAttribute('aria-selected', String(li.dataset.id === resource.id))
+        }
+        $('unitHead').textContent = `${resource.title} · v${resource.version} · ${resource.units} 单元`
+        const data = await api(`resource-units?resource=${encodeURIComponent(resource.id)}`)
+        state_docs.units = data.units
+        const list = $('unitList')
+        list.textContent = ''
+        $('unitReader').hidden = true
+        $('unitEmpty').hidden = data.units.length > 0
+        $('unitEmpty').textContent = data.units.length ? '' : '这份资料没有单元'
+        for (const u of data.units) {
+          const li = document.createElement('li')
+          const pages = u.pageStart === u.pageEnd ? `p${u.pageStart}` : `p${u.pageStart}–${u.pageEnd}`
+          li.innerHTML = `
+            <span class="pg">${esc(pages)}</span>
+            <span>${esc(u.title || `第 ${u.seq} 单元`)}</span>
+            <span class="ut">${esc(u.unitType)}</span>`
+          li.style.cursor = 'pointer'
+          li.addEventListener('click', () => openUnit(resource, u))
+          list.appendChild(li)
+        }
+      }
+
+      async function openUnit(resource, unit) {
+        const url = vaultUrl(resource.subjectId, unit.fileRelPath)
+        const res = await fetch(url)
+        if (!res.ok) { toast(`单元读取失败 HTTP ${res.status}`, true); return }
+        const text = await res.text()
+        const base = vaultUrl(resource.subjectId, unit.fileRelPath.replace(/[^/]+$/, ''))
+        const reader = $('unitReader')
+        reader.hidden = false
+        renderMarkdown(reader, text, base)
+        reader.scrollTop = 0
+      }
+
+      /* 冲突弹窗：planImport 报 conflict 时由用户选 canonical / supplement / skip */
+      let conflictResolve = null
+      const CONFLICT_TEXT = {
+        canonical: { t: '设为当前版本', d: '旧版本转为 archived，金库只以新版为准。' },
+        supplement: { t: '作为补充并存', d: '保留当前版本，新文件登记为 supplement。' },
+        skip: { t: '跳过', d: '不导入，磁盘与数据库都不动。' },
+      }
+
+      function askConflict(plan) {
+        return new Promise((resolve) => {
+          conflictResolve = resolve
+          const dup = plan.duplicate
+          const same = plan.sameTitle ?? []
+          $('cmSub').textContent = dup
+            ? '同一份文件（哈希相同）已经导入过。'
+            : `同名资料已有 ${same.length} 个版本：${same.map((s) => `v${s.version}(${s.status})`).join('、')}`
+          $('cmKv').innerHTML = `
+            <span class="k">标题</span><span class="v">${esc(plan.title)}</span>
+            <span class="k">类型</span><span class="v">${esc(ROLE_LABEL[plan.docRole] ?? plan.docRole)}</span>
+            <span class="k">大小</span><span class="v">${esc((plan.bytes / 1024 / 1024).toFixed(2))} MB</span>
+            <span class="k">哈希</span><span class="v">${esc(String(plan.fileHash).slice(0, 24))}…</span>
+            <span class="k">解析</span><span class="v">${esc(plan.sourceFormat)}${plan.probe?.pages ? ` · ${plan.probe.pages} 页` : ''}</span>`
+          $('cmChoices').innerHTML = (plan.actions ?? ['canonical', 'supplement', 'skip']).map((a, idx) => `
+            <label class="choice">
+              <input type="radio" name="cmAction" value="${esc(a)}" ${idx === 0 ? 'checked' : ''}>
+              <span><strong>${esc(CONFLICT_TEXT[a]?.t ?? a)}</strong><br><span class="d">${esc(CONFLICT_TEXT[a]?.d ?? '')}</span></span>
+            </label>`).join('')
+          $('conflictModal').hidden = false
+          $('cmOk').focus()
+        })
+      }
+
+      function closeConflict(action) {
+        $('conflictModal').hidden = true
+        const resolve = conflictResolve
+        conflictResolve = null
+        resolve?.(action)
+      }
+
+      $('cmCancel').addEventListener('click', () => closeConflict(null))
+      $('cmOk').addEventListener('click', () => {
+        const picked = document.querySelector('input[name="cmAction"]:checked')?.value ?? 'canonical'
+        closeConflict(picked)
+      })
+
+      function impLog(message) {
+        $('impLog').textContent = message
+      }
+
+      async function runImport() {
+        const sourcePath = $('impPath').value.trim()
+        const docRole = $('impRole').value
+        const title = $('impTitle').value.trim()
+        const pageOffset = Number($('impOffset').value) || 0
+        if (!sourcePath) { toast('先填源文件路径', true); return }
+        if (!state.subjectId) { toast('先选学科', true); return }
+
+        $('impGo').disabled = true
+        try {
+          impLog('预检中…（PDF 会先探测页数与文字层）')
+          const plan = await api('import/plan', {
+            method: 'POST',
+            body: { subjectId: state.subjectId, docRole, sourcePath, title, pageOffset },
+          })
+          const p = plan.plan
+          impLog(`预检完成：${p.ext} · ${(p.bytes / 1024 / 1024).toFixed(2)} MB · ${p.sourceFormat}` +
+            `${p.probe?.pages ? ` · ${p.probe.pages} 页` : ''}${p.probe?.scanned ? ' · 扫描版' : ''}`)
+
+          let onConflict = 'canonical'
+          if (p.conflict) {
+            impLog('检测到冲突，等待选择处理方式…')
+            const picked = await askConflict(p)
+            if (!picked) { impLog('已取消导入'); return }
+            onConflict = picked
+            if (picked === 'skip') { impLog('按选择跳过，未写入任何内容'); return }
+          }
+
+          impLog(`导入中…（扫描版 40 页约 3–4 分钟，请勿关闭页面）`)
+          const done = await api('import/commit', {
+            method: 'POST',
+            body: { subjectId: state.subjectId, docRole, sourcePath, title, pageOffset, onConflict },
+          })
+          const sum = done.summary ?? done
+          impLog(`✔ 完成：v${sum.version} · ${sum.units} 单元 · ${sum.images} 裁图 · ${(sum.elapsedMs / 1000).toFixed(1)}s`)
+          toast('导入完成')
+          state_docs.current = null
+          await loadResources()
+        } catch (error) {
+          impLog(`✘ ${error.message}`)
+          toast(error.message, true)
+        } finally {
+          $('impGo').disabled = false
+        }
+      }
+
       /* ── tabs ──────────────────────────────────────────────── */
       function switchTab(tab) {
         state.tab = tab
         for (const b of document.querySelectorAll('#tabs button')) {
           b.setAttribute('aria-selected', String(b.dataset.tab === tab))
         }
-        for (const name of ['today', 'audit', 'review', 'cards']) {
+        for (const name of ['today', 'audit', 'review', 'cards', 'docs']) {
           $(`panel-${name}`).hidden = name !== tab
         }
         if (tab === 'audit' || tab === 'review') loadPreviews().catch((e) => toast(e.message, true))
         if (tab === 'cards') loadCardList().catch((e) => toast(e.message, true))
+        if (tab === 'docs') loadResources().catch((e) => toast(e.message, true))
       }
 
       /* ── overlay: audit (A/X/E) and review (space/1-4/u) ───── */
@@ -915,8 +1397,7 @@
         $('ovEdit').hidden = true
       })
 
-      $('cardSearchBtn').addEventListener('click', () => {
-        state.cards.q = $('cardSearch').value.trim()
+      $('cardSearchBtn').addEventListener('click', () => {        state.cards.q = $('cardSearch').value.trim()
         state.cards.audit = $('cardAudit').value
         state.cards.offset = 0
         loadCardList().catch((e) => toast(e.message, true))
@@ -931,6 +1412,37 @@
       $('nextPage').addEventListener('click', () => {
         state.cards.offset += state.cards.limit
         loadCardList().catch((e) => toast(e.message, true))
+      })
+
+      /* ── 资料页接线 ────────────────────────────────────────── */
+      $('impGo').addEventListener('click', () => runImport())
+      $('resArchived').addEventListener('change', () => loadResources().catch((e) => toast(e.message, true)))
+      $('unitRepair').addEventListener('click', async () => {
+        try {
+          const dry = await api('vault/repair', { method: 'POST', body: { dryRun: true } })
+          if (dry.broken === 0) { toast('没有断链'); return }
+          const ok = window.confirm(`发现 ${dry.broken} 个断链，其中 ${dry.fixable} 个可按内容哈希修复。现在修复？`)
+          if (!ok) return
+          const real = await api('vault/repair', { method: 'POST', body: { dryRun: false } })
+          toast(`已修复 ${real.repaired} 个指针${real.remaining ? `，仍有 ${real.remaining} 个无解` : ''}`)
+          if (state_docs.current) await selectResource(state_docs.current)
+        } catch (error) { toast(error.message, true) }
+      })
+
+      // 拖拽只取路径：浏览器不给绝对路径，所以把文件名填进标题、提示手填目录
+      const drop = $('impDrop')
+      for (const evt of ['dragenter', 'dragover']) {
+        drop.addEventListener(evt, (e) => { e.preventDefault(); drop.classList.add('hot') })
+      }
+      for (const evt of ['dragleave', 'drop']) {
+        drop.addEventListener(evt, () => drop.classList.remove('hot'))
+      }
+      drop.addEventListener('drop', (event) => {
+        event.preventDefault()
+        const file = event.dataTransfer?.files?.[0]
+        if (!file) return
+        if (!$('impTitle').value.trim()) $('impTitle').value = file.name.replace(/\.[^.]+$/, '')
+        toast('浏览器只给文件名：请在「源文件路径」填绝对路径后再导入')
       })
 
       /* ── boot ──────────────────────────────────────────────── */

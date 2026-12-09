@@ -25,6 +25,10 @@ import {
   listSubjects, subjectDashboard, listCards, auditQueue, reviewQueue,
   applyAudit, gradeCard, undoReview, reviewStreak, setStudyPhase,
 } from '../lib/study.js'
+import {
+  CONFLICT_ACTIONS, DOC_ROLES, listResources, listResourceUnits,
+  planImport, repairVaultPointers,
+} from '../lib/importer.js'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -34,6 +38,8 @@ const argOf = (name, fallback) => {
 }
 const PORT = Number(argOf('--port', '4180'))
 const SOURCE = resolve(argOf('--db', 'D:/dsh/selfstudy/data/study.db'))
+/** MinerU 可执行文件；预检要报「MinerU 是否可用」，因此从这里透传。 */
+const MINERU = argOf('--mineru', 'D:/dsh/selfstudy/mineru/.venv/Scripts/mineru-kit.exe')
 
 const MIME = new Map(Object.entries({
   '.html': 'text/html; charset=utf-8',
@@ -45,6 +51,10 @@ const MIME = new Map(Object.entries({
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
   '.svg': 'image/svg+xml',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.md': 'text/markdown; charset=utf-8',
   '.map': 'application/json; charset=utf-8',
 }))
 
@@ -61,6 +71,8 @@ const dbPath = join(dir, 'study.db')
   src.close()
 }
 const { db } = openStudyDb(dir)
+/** 金库根：与生产一致，`<dataDir>/vault`。夹具服务不复制它（201 MB 且只读）。 */
+const VAULT_ROOT = join(dirname(SOURCE), 'vault')
 
 const sendJson = (res, status, payload) => {
   const body = JSON.stringify(payload)
@@ -160,6 +172,33 @@ const server = createServer(async (req, res) => {
       if (route === 'phase' && req.method === 'POST') {
         return sendJson(res, 200, { ok: true, ...setStudyPhase(db, await readBody(req)) })
       }
+      if (route === 'resources' && isRead) {
+        return sendJson(res, 200, {
+          ok: true,
+          resources: listResources(db, {
+            subjectId: q.get('subject') ?? '',
+            includeArchived: q.get('archived') === '1',
+          }),
+        })
+      }
+      if (route === 'resource-units' && isRead) {
+        return sendJson(res, 200, { ok: true, units: listResourceUnits(db, q.get('resource') ?? '') })
+      }
+      if (route === 'import/roles' && isRead) {
+        return sendJson(res, 200, { ok: true, docRoles: DOC_ROLES, conflictActions: CONFLICT_ACTIONS })
+      }
+      if (route === 'import/plan' && req.method === 'POST') {
+        const result = await planImport(db, { ...(await readBody(req)), mineruPath: MINERU })
+        return sendJson(res, result.ok === false ? 400 : 200, result)
+      }
+      if (route === 'vault/repair' && req.method === 'POST') {
+        const body = await readBody(req)
+        const result = await repairVaultPointers(db, {
+          vaultRoot: VAULT_ROOT,
+          dryRun: body.dryRun !== false,
+        })
+        return sendJson(res, 200, { ok: true, ...result })
+      }
       return sendJson(res, 404, { ok: false, error: `未知接口 ${req.method} ${route}` })
     }
 
@@ -168,6 +207,12 @@ const server = createServer(async (req, res) => {
     }
     if (rest === 'assets' || rest.startsWith('assets/')) {
       return sendFile(res, join(ROOT, 'assets'), rest.slice('assets'.length).replace(/^\/+/, ''))
+    }
+    // 金库与生产路由同构：`/selfstudy/vault/<subject>/<rel>` → `<dataDir>/vault/<subject>/<rel>`
+    if (rest === 'vault' || rest.startsWith('vault/')) {
+      const rel = rest.slice('vault'.length).replace(/^\/+/, '')
+      if (!rel) { res.statusCode = 404; res.end(); return }
+      return sendFile(res, VAULT_ROOT, rel)
     }
     return sendFile(res, join(ROOT, 'web'), rest)
   } catch (error) {
