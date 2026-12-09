@@ -269,6 +269,64 @@ try {
   check('弹窗展示资料元信息', /MB|页|hash/i.test(modal.kv), modal.kv)
   check('取消后弹窗关闭且未写库', modal.closedAfterCancel === true, String(modal.closedAfterCancel))
 
+  // ── 6. 考纲页（M2.2）：降级提示 + 起草 + 打星 + 删除 ──────────
+  await evaluate(`document.querySelector('#tabs button[data-tab="syllabus"]').click()`)
+  await sleep(1200)
+  const syBoot = await evaluate(`({
+    visible: !document.getElementById('panel-syllabus').hidden,
+    pill: document.getElementById('aiPill').textContent,
+    pillClass: document.getElementById('aiPill').className,
+    hint: document.getElementById('aiHint').textContent,
+  })`)
+  check('考纲页可见', syBoot.visible === true)
+  check('无模型时标为不可用', syBoot.pillClass.includes('ai-off'), `${syBoot.pill} · ${syBoot.hint.slice(0, 48)}`)
+
+  const drafted = await evaluate(`(async () => {
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms))
+    document.getElementById('syDraft').click()
+    for (let i = 0; i < 80; i++) {
+      await sleep(250)
+      if (document.querySelectorAll('#syList .wrow').length > 0) break
+    }
+    return {
+      rows: document.querySelectorAll('#syList .wrow').length,
+      log: document.getElementById('syLog').textContent,
+      count: document.getElementById('syCount').textContent,
+      empty: document.getElementById('syEmpty').hidden,
+    }
+  })()`)
+  check('按大纲起草填出知识点', drafted.rows >= 5, `${drafted.rows} 行 · ${drafted.log}`)
+  check('空态提示隐藏', drafted.empty === true, drafted.count)
+
+  const starred = await evaluate(`(async () => {
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms))
+    const row = document.querySelectorAll('#syList .wrow')[0]
+    const topic = row.querySelector('.topic').textContent
+    row.querySelector('button[data-w="3"]').click()
+    await sleep(900)
+    const again = [...document.querySelectorAll('#syList .wrow')]
+      .find((r) => r.querySelector('.topic').textContent === topic)
+    const pressed = [...again.querySelectorAll('button[data-w]')]
+      .filter((b) => b.getAttribute('aria-pressed') === 'true')
+      .map((b) => b.dataset.w)
+    return { topic, pressed, rows: document.querySelectorAll('#syList .wrow').length }
+  })()`)
+  check('打星到 3 档', starred.pressed.length === 1 && starred.pressed[0] === '3',
+    `${starred.topic} → ${JSON.stringify(starred.pressed)}`)
+  await shot('syllabus', '#panel-syllabus')
+
+  const removed = await evaluate(`(async () => {
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms))
+    const before = document.querySelectorAll('#syList .wrow').length
+    document.querySelectorAll('#syList .wrow .del')[0].click()
+    for (let i = 0; i < 40; i++) {
+      await sleep(200)
+      if (document.querySelectorAll('#syList .wrow').length < before) break
+    }
+    return { before, after: document.querySelectorAll('#syList .wrow').length }
+  })()`)
+  check('删除单条生效', removed.after === removed.before - 1, `${removed.before} → ${removed.after}`)
+
   check('无 JS 异常', exceptions.length === 0, exceptions.slice(0, 3).join(' | '))
   check('无 console 错误', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '))
 

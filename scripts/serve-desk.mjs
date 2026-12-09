@@ -29,6 +29,10 @@ import {
   CONFLICT_ACTIONS, DOC_ROLES, listResources, listResourceUnits,
   planImport, repairVaultPointers,
 } from '../lib/importer.js'
+import {
+  aiStatus, listTopicWeights, upsertTopicWeights, deleteTopicWeights,
+  extractTopicWeights, draftWeightsFromOutline,
+} from '../lib/ai.js'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -198,6 +202,39 @@ const server = createServer(async (req, res) => {
           dryRun: body.dryRun !== false,
         })
         return sendJson(res, 200, { ok: true, ...result })
+      }
+      // ── M2.2 考纲权重（夹具服务不挂宿主 LLM，AI 相关一律降级） ──
+      if (route === 'ai/status' && isRead) {
+        return sendJson(res, 200, aiStatus(null))
+      }
+      if (route === 'ai/weights' && isRead) {
+        return sendJson(res, 200, {
+          ok: true,
+          weights: listTopicWeights(db, {
+            subjectId: q.get('subject') ?? '',
+            phase: q.get('phase') ?? '',
+          }),
+        })
+      }
+      if (route === 'ai/weights' && req.method === 'POST') {
+        const body = await readBody(req)
+        return sendJson(res, 200, {
+          ok: true,
+          ...upsertTopicWeights(db, { ...body, sourceType: 'manual' }),
+        })
+      }
+      if (route === 'ai/weights/delete' && req.method === 'POST') {
+        return sendJson(res, 200, { ok: true, ...deleteTopicWeights(db, await readBody(req)) })
+      }
+      if (route === 'ai/weights/draft' && req.method === 'POST') {
+        const body = await readBody(req)
+        const result = await draftWeightsFromOutline(db, { ...body, vaultRoot: VAULT_ROOT })
+        return sendJson(res, result.ok === false ? 400 : 200, result)
+      }
+      if (route === 'ai/weights/extract' && req.method === 'POST') {
+        const body = await readBody(req)
+        const result = await extractTopicWeights(db, null, { ...body, vaultRoot: VAULT_ROOT })
+        return sendJson(res, result.ok === false ? 400 : 200, result)
       }
       return sendJson(res, 404, { ok: false, error: `未知接口 ${req.method} ${route}` })
     }

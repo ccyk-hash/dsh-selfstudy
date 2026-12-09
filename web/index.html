@@ -359,6 +359,28 @@
       .kv { display: grid; grid-template-columns: 88px 1fr; gap: 4px 10px; font-size: 12px; margin: 10px 0; }
       .kv .k { color: var(--muted); }
       .kv .v { font-family: ui-monospace, Menlo, Consolas, monospace; word-break: break-all; }
+
+      /* ── 考纲权重（M2.2） ───────────────────────────────── */
+      .wrow {
+        display: grid; grid-template-columns: 1fr auto auto; gap: 10px;
+        align-items: center; padding: 9px 2px; border-bottom: 1px solid var(--line);
+      }
+      .wrow:last-child { border-bottom: none; }
+      .wrow .topic { font-size: 13px; font-weight: 560; word-break: break-word; }
+      .wrow .src { font-size: 11px; color: var(--muted); font-weight: 500; }
+      .wrow .stars { display: flex; gap: 3px; }
+      .wrow .stars button {
+        width: 26px; height: 24px; padding: 0; font-size: 11px; font-weight: 650;
+        border-radius: 6px; line-height: 1;
+      }
+      .wrow .stars button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+      .wrow .stars button[aria-pressed="true"][data-w="0"] { background: var(--muted); border-color: var(--muted); }
+      .wrow .del { padding: 2px 8px; font-size: 11px; color: var(--muted); }
+      .wrow .del:hover { color: var(--danger); border-color: var(--danger); }
+      .wlv { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 0 0 8px; }
+      .wlv b { color: var(--fg); font-weight: 650; }
+      .pill.ai-ok { background: var(--ok-soft); color: var(--ok); }
+      .pill.ai-off { background: var(--warn-soft); color: var(--warn); }
     </style>
   </head>
   <body>
@@ -382,6 +404,7 @@
       <button role="tab" data-tab="review" aria-selected="false">复习<span class="count" id="tabReviewCount">0</span></button>
       <button role="tab" data-tab="cards" aria-selected="false">题库</button>
       <button role="tab" data-tab="docs" aria-selected="false">资料</button>
+      <button role="tab" data-tab="syllabus" aria-selected="false">考纲</button>
     </nav>
 
     <main>
@@ -529,6 +552,52 @@
               <ul class="unitlist" id="unitList"></ul>
               <div class="reader" id="unitReader" hidden></div>
               <div class="empty" id="unitEmpty">左侧选一份资料</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 考纲（M2.2）：AI 提取 + 手动四档打星 -->
+      <section id="panel-syllabus" hidden>
+        <div class="pane">
+          <header>
+            考纲权重
+            <span class="spacer" style="flex: 1"></span>
+            <span class="pill" id="aiPill">检查中…</span>
+          </header>
+          <div class="body">
+            <p class="note" id="aiHint" style="margin-top: 0"></p>
+            <div class="wlv">
+              <span><b>0</b> 跳过</span><span><b>1</b> 速览</span><span><b>2</b> 常规</span><span><b>3</b> 深挖</span>
+            </div>
+            <div class="toolbar" style="margin-bottom: 10px">
+              <label class="field" style="margin: 0">
+                <span>阶段</span>
+                <select id="syPhase">
+                  <option value="midterm">期中</option>
+                  <option value="final">期末</option>
+                </select>
+              </label>
+              <button id="syExtract">从资料提取（AI）</button>
+              <button id="syDraft">按大纲起草</button>
+              <button id="syClear">清空本阶段</button>
+            </div>
+            <p class="note" id="syLog" style="margin: 0; white-space: pre-wrap"></p>
+          </div>
+        </div>
+
+        <div class="pane" style="margin-top: 14px">
+          <header>
+            知识点
+            <span class="spacer" style="flex: 1"></span>
+            <span class="note" id="syCount"></span>
+          </header>
+          <div class="body">
+            <div id="syList"></div>
+            <div class="empty" id="syEmpty">还没有权重：先「从课件提取」，或「按大纲起草」后手动打星</div>
+            <div class="toolbar" style="margin: 12px 0 0">
+              <input id="syNewTopic" type="text" placeholder="新增知识点名称" style="flex: 1; min-width: 200px" />
+              <button class="primary" id="syAdd">加入并标为 2 档</button>
             </div>
           </div>
         </div>
@@ -1155,12 +1224,13 @@
         for (const b of document.querySelectorAll('#tabs button')) {
           b.setAttribute('aria-selected', String(b.dataset.tab === tab))
         }
-        for (const name of ['today', 'audit', 'review', 'cards', 'docs']) {
+        for (const name of ['today', 'audit', 'review', 'cards', 'docs', 'syllabus']) {
           $(`panel-${name}`).hidden = name !== tab
         }
         if (tab === 'audit' || tab === 'review') loadPreviews().catch((e) => toast(e.message, true))
         if (tab === 'cards') loadCardList().catch((e) => toast(e.message, true))
         if (tab === 'docs') loadResources().catch((e) => toast(e.message, true))
+        if (tab === 'syllabus') loadSyllabus().catch((e) => toast(e.message, true))
       }
 
       /* ── overlay: audit (A/X/E) and review (space/1-4/u) ───── */
@@ -1353,12 +1423,195 @@
         }
       })
 
+      /* ── 考纲权重（M2.2） ─────────────────────────────────── */
+      const WEIGHT_TEXT = { 0: '跳过', 1: '速览', 2: '常规', 3: '深挖' }
+      const syState = { phase: 'midterm', weights: [], ai: null, busy: false }
+
+      function syLog(message) {
+        $('syLog').textContent = message
+      }
+
+      async function loadAiStatus() {
+        try {
+          const res = await api('ai/status')
+          syState.ai = res
+          const pill = $('aiPill')
+          if (res.available) {
+            pill.className = 'pill ai-ok'
+            pill.textContent = `AI 可用 · ${res.model}`
+            $('aiHint').textContent = `模型路由 ${res.provider}/${res.model}。提取出的权重会标为「AI 提取」。`
+          } else {
+            pill.className = 'pill ai-off'
+            pill.textContent = 'AI 不可用'
+            $('aiHint').textContent = `AI 不可用：${res.reason}。仍可用「按大纲起草」生成待打星的知识点，或手动添加。`
+          }
+        } catch (error) {
+          syState.ai = { available: false, reason: error.message }
+          $('aiPill').className = 'pill ai-off'
+          $('aiPill').textContent = 'AI 不可用'
+          $('aiHint').textContent = `AI 不可用：${error.message}。仍可用「按大纲起草」或手动添加。`
+        }
+      }
+
+      function renderWeights() {
+        const host = $('syList')
+        const rows = syState.weights
+        $('syEmpty').hidden = rows.length > 0
+        $('syCount').textContent = rows.length
+          ? `${rows.length} 条 · 3 档 ${rows.filter((r) => r.weight === 3).length} · 0 档 ${rows.filter((r) => r.weight === 0).length}`
+          : ''
+        host.innerHTML = rows.map((row) => {
+          const stars = [0, 1, 2, 3].map((w) => `
+            <button data-id="${esc(row.id)}" data-w="${w}" data-topic="${esc(row.topic)}"
+                    aria-pressed="${row.weight === w}" title="${WEIGHT_TEXT[w]}">${w}</button>`).join('')
+          return `
+            <div class="wrow">
+              <div>
+                <div class="topic">${esc(row.topic)}</div>
+                <div class="src">${row.sourceType === 'ppt_extracted' ? 'AI 提取' : '手动'}</div>
+              </div>
+              <div class="stars" role="group" aria-label="${esc(row.topic)} 权重">${stars}</div>
+              <button class="del" data-del="${esc(row.id)}" title="删除这条">×</button>
+            </div>`
+        }).join('')
+      }
+
+      async function loadSyllabus() {
+        if (!state.subjectId) { syState.weights = []; renderWeights(); return }
+        await loadAiStatus()
+        const res = await api(`ai/weights?subject=${encodeURIComponent(state.subjectId)}&phase=${syState.phase}`)
+        syState.weights = res.weights ?? []
+        renderWeights()
+      }
+
+      /** 打星：同一知识点换档用 upsert，天然幂等。 */
+      async function setWeight(topic, weight, id) {
+        if (syState.busy) return
+        syState.busy = true
+        try {
+          await api('ai/weights', {
+            method: 'POST',
+            body: { subjectId: state.subjectId, phase: syState.phase, items: [{ topic, weight }] },
+          })
+          const row = syState.weights.find((r) => r.id === id)
+          if (row) row.weight = weight
+          renderWeights()
+        } catch (error) {
+          toast(error.message, true)
+        } finally {
+          syState.busy = false
+        }
+      }
+
+      async function runExtract() {
+        if (!state.subjectId) { toast('先选学科', true); return }
+        $('syExtract').disabled = true
+        syLog('正在读资料大纲并请求模型…（大资料可能需要 1–2 分钟）')
+        try {
+          const res = await api('ai/weights/extract', {
+            method: 'POST',
+            body: { subjectId: state.subjectId, phase: syState.phase },
+          })
+          if (res.ok) {
+            syLog(`✔ 提取 ${res.written} 条（${res.model}${res.source === 'text' ? ' · 文本考纲' : ''}）${res.truncated ? ' · 大纲超长已截断' : ''}`)
+            toast('提取完成')
+            await loadSyllabus()
+          } else {
+            syLog(`✘ ${res.reason}`)
+            toast(res.reason, true)
+          }
+        } catch (error) {
+          syLog(`✘ ${error.message}`)
+          toast(error.message, true)
+        } finally {
+          $('syExtract').disabled = false
+        }
+      }
+
+      async function runDraft() {
+        if (!state.subjectId) { toast('先选学科', true); return }
+        $('syDraft').disabled = true
+        syLog('正在按资料标题起草…')
+        try {
+          const res = await api('ai/weights/draft', {
+            method: 'POST',
+            body: { subjectId: state.subjectId, phase: syState.phase },
+          })
+          if (res.ok) {
+            syLog(`✔ 起草 ${res.written} 条，全部标为 2 档，请逐条打星`)
+            toast('起草完成')
+            await loadSyllabus()
+          } else {
+            syLog(`✘ ${res.reason}`)
+            toast(res.reason, true)
+          }
+        } catch (error) {
+          syLog(`✘ ${error.message}`)
+          toast(error.message, true)
+        } finally {
+          $('syDraft').disabled = false
+        }
+      }
+
+      async function clearPhase() {
+        if (!state.subjectId) return
+        if (!window.confirm(`清空「${syState.phase === 'final' ? '期末' : '期中'}」阶段的全部权重？`)) return
+        try {
+          const res = await api('ai/weights/delete', {
+            method: 'POST',
+            body: { subjectId: state.subjectId, phase: syState.phase, all: true },
+          })
+          syLog(`已清空 ${res.deleted} 条`)
+          await loadSyllabus()
+        } catch (error) { toast(error.message, true) }
+      }
+
+      async function addTopic() {
+        const topic = $('syNewTopic').value.trim()
+        if (topic === '') { toast('先填知识点名称', true); return }
+        if (!state.subjectId) { toast('先选学科', true); return }
+        try {
+          await api('ai/weights', {
+            method: 'POST',
+            body: { subjectId: state.subjectId, phase: syState.phase, items: [{ topic, weight: 2 }] },
+          })
+          $('syNewTopic').value = ''
+          await loadSyllabus()
+        } catch (error) { toast(error.message, true) }
+      }
+
+      $('syPhase').addEventListener('change', (event) => {
+        syState.phase = event.target.value
+        syLog('')
+        loadSyllabus().catch((e) => toast(e.message, true))
+      })
+      $('syExtract').addEventListener('click', () => runExtract())
+      $('syDraft').addEventListener('click', () => runDraft())
+      $('syClear').addEventListener('click', () => clearPhase())
+      $('syAdd').addEventListener('click', () => addTopic())
+      $('syNewTopic').addEventListener('keydown', (event) => { if (event.key === 'Enter') addTopic() })
+
+      $('syList').addEventListener('click', (event) => {
+        const star = event.target.closest('button[data-w]')
+        if (star) {
+          setWeight(star.dataset.topic, Number(star.dataset.w), star.dataset.id)
+          return
+        }
+        const del = event.target.closest('button[data-del]')
+        if (del) {
+          api('ai/weights/delete', { method: 'POST', body: { id: del.dataset.del } })
+            .then(() => loadSyllabus())
+            .catch((e) => toast(e.message, true))
+        }
+      })
+
       /* ── wiring ────────────────────────────────────────────── */
       async function refreshAll() {
         await loadSubjects()
         await loadDashboard()
         if (state.tab === 'audit' || state.tab === 'review') await loadPreviews()
         if (state.tab === 'cards') await loadCardList()
+        if (state.tab === 'syllabus') await loadSyllabus()
       }
 
       $('subjectSel').addEventListener('change', async (event) => {
@@ -1370,6 +1623,7 @@
           await loadDashboard()
           await loadPreviews()
           if (state.tab === 'cards') await loadCardList()
+          if (state.tab === 'syllabus') await loadSyllabus()
         } catch (error) { toast(error.message, true) }
       })
 
