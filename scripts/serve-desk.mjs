@@ -33,6 +33,11 @@ import {
   aiStatus, listTopicWeights, upsertTopicWeights, deleteTopicWeights,
   extractTopicWeights, draftWeightsFromOutline,
 } from '../lib/ai.js'
+import {
+  buildStudyTree, ensureCourse, listCourse, getLesson, teachLesson,
+  explainFurther, extractLessonCards, addManualCard, gradeFeynman,
+  completeLesson, WEIGHT_PHASES, DEPTH_LABEL, CARD_BAND, FEYNMAN_LABEL,
+} from '../lib/course.js'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -235,6 +240,80 @@ const server = createServer(async (req, res) => {
         const body = await readBody(req)
         const result = await extractTopicWeights(db, null, { ...body, vaultRoot: VAULT_ROOT })
         return sendJson(res, result.ok === false ? 400 : 200, result)
+      }
+      // ── M2.3 资料与自学（夹具服务不挂宿主 LLM，一律走离线降级） ──
+      if (route === 'study/meta' && isRead) {
+        return sendJson(res, 200, {
+          ok: true,
+          weightPhases: WEIGHT_PHASES,
+          depthLabel: DEPTH_LABEL,
+          cardBand: CARD_BAND,
+          feynmanLabel: FEYNMAN_LABEL,
+        })
+      }
+      if (route === 'study/tree' && isRead) {
+        const subjectId = q.get('subject') ?? ''
+        if (!subjectId) return sendJson(res, 400, { ok: false, error: '缺少 subject 参数' })
+        return sendJson(res, 200, await buildStudyTree(db, {
+          subjectId,
+          phase: q.get('phase') ?? '',
+          includeArchived: q.get('archived') === '1',
+        }))
+      }
+      if (route === 'study/course' && isRead) {
+        const subjectId = q.get('subject') ?? ''
+        if (!subjectId) return sendJson(res, 400, { ok: false, error: '缺少 subject 参数' })
+        return sendJson(res, 200, listCourse(db, { subjectId, phase: q.get('phase') ?? '' }))
+      }
+      if (route === 'study/course/ensure' && req.method === 'POST') {
+        const body = await readBody(req)
+        return sendJson(res, 200, ensureCourse(db, {
+          subjectId: String(body.subjectId ?? ''),
+          phase: String(body.phase ?? ''),
+        }))
+      }
+      if (route === 'study/lesson' && isRead) {
+        const got = getLesson(db, q.get('id') ?? '')
+        return sendJson(res, got.ok === false ? 404 : 200, got)
+      }
+      if (route === 'study/teach' && req.method === 'POST') {
+        const body = await readBody(req)
+        return sendJson(res, 200, await teachLesson(db, null, {
+          lessonId: String(body.lessonId ?? ''),
+          vaultRoot: VAULT_ROOT,
+          force: body.force === true,
+        }))
+      }
+      if (route === 'study/explain' && req.method === 'POST') {
+        const body = await readBody(req)
+        return sendJson(res, 200, await explainFurther(db, null, {
+          lessonId: String(body.lessonId ?? ''),
+          question: String(body.question ?? ''),
+        }))
+      }
+      if (route === 'study/cards' && req.method === 'POST') {
+        const body = await readBody(req)
+        return sendJson(res, 200, await extractLessonCards(db, null, {
+          lessonId: String(body.lessonId ?? ''),
+          dryRun: body.dryRun === true,
+        }))
+      }
+      if (route === 'study/card' && req.method === 'POST') {
+        return sendJson(res, 200, addManualCard(db, await readBody(req)))
+      }
+      if (route === 'study/feynman' && req.method === 'POST') {
+        const body = await readBody(req)
+        return sendJson(res, 200, await gradeFeynman(db, null, {
+          lessonId: String(body.lessonId ?? ''),
+          note: String(body.note ?? ''),
+          selfLevel: Number(body.selfLevel ?? 0),
+        }))
+      }
+      if (route === 'study/lesson/complete' && req.method === 'POST') {
+        const body = await readBody(req)
+        // completeLesson 的第二个参数是**字符串** lessonId，不是 options 对象。
+        // 传对象会被 String() 化成 `[object Object]`，报「课节不存在：[object Object]」。
+        return sendJson(res, 200, completeLesson(db, String(body.lessonId ?? '')))
       }
       return sendJson(res, 404, { ok: false, error: `未知接口 ${req.method} ${route}` })
     }

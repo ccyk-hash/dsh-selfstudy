@@ -74,9 +74,14 @@ function main() {
 
   const { db } = openStudyDb(dir)
   try {
-    // ── ① 基线：8 个学科，卡片总数守恒
+    // ── ① 基线：旧库的 8 个学科仍在，卡片总数守恒
+    //     学科数不写死：M2.1 起导入器会按需新建学科（如「微积分」），
+    //     断言真正要守的是「旧 8 科一个不少」。
     const subjects = listSubjects(db)
-    check('① 学科数 === 8', subjects.length === 8, `实际 ${subjects.length}`)
+    const LEGACY = ['biochem', 'organic', 'physchem', 'physics_up', 'physics_down', 'marxism', 'maogai', 'modern_history']
+    const missing = LEGACY.filter((id) => !subjects.some((s) => s.id === id))
+    check('① 旧库 8 个学科齐备', missing.length === 0,
+      `缺 ${missing.join(',')}；当前 ${subjects.length} 科`)
     const totalCards = subjects.reduce((n, s) => n + s.total, 0)
     check('② 卡片总数 === 916', totalCards === 916, `实际 ${totalCards}`)
     const organic = subjects.find((s) => s.id === 'organic')

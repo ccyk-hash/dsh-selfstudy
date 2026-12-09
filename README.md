@@ -16,7 +16,12 @@ DeepSeek Harness（DSH）自学插件：分科金库、FSRS-5 复习流、错题
   `/selfstudy/api/ai/stream` SSE 转发、化学输出约定（`\ce{}` / ` ```smiles ` / `$..$`）、
   考纲权重表（AI 从课件大纲提取 + 手动 0–3 打星 + 离线起草降级）。
   无模型时 AI 相关一律返回 `{ ok:false, reason }`，手动路径完全可用。
-- 后续按 M2.3 → M4 分阶段推进，每阶段合并回 `main` 并打 Tag。
+- **M2.3 已完成**：左栏自学路线树（权重星级着色，`weight=0` 标「跳过」、
+  `weight=3` 标「深挖」，`archived` 默认隐藏）、右栏「原文 / AI 自学」切换、
+  按 `study_phase` 权重动态自学（`0` 跳过、`3` 深挖出 6–8 张卡、`1` 速览出 1–2 张）、
+  `???` 断点追讲、费曼 `0–5` 级检验（无模型退化为自评）、离线手动出卡通道。
+  无模型时讲义退回纯文本摘录（HTML 单元先剥标签再裁切），离线阅读与手动出卡 100% 可用。
+- 后续按 M3 → M4 分阶段推进，每阶段合并回 `main` 并打 Tag。
 
 ## 结构
 
@@ -27,7 +32,8 @@ dsh-selfstudy/
 │   ├── client.js     # 浏览器半：__ModuleLoader__ 闭包、侧栏入口、iframe 主面板
 │   ├── study.js      # FSRS-5 调度、审核队列、复习流
 │   ├── importer.js   # 四类资料导入、MinerU 胶水、版本治理、断链自愈
-│   └── ai.js         # 宿主 LLM 代理、化学输出约定、考纲权重
+│   ├── ai.js         # 宿主 LLM 代理、化学输出约定、考纲权重
+│   └── course.js     # 自学路线树、建课、讲义、出卡、追讲、费曼、标记学完
 ├── web/index.html    # 单文件前端（经同源 iframe 加载，天然 CSS 隔离）
 ├── assets/
 │   ├── katex/        # KaTeX + mhchem（离线公式与化学方程式）
@@ -37,7 +43,8 @@ dsh-selfstudy/
     ├── verify-bundle.mjs   # 提交前 6 项静态门禁
     ├── smoke.mjs           # 32 项契约回归
     ├── verify-import.mjs   # M2.1 导入 35 项验收
-    ├── verify-ai.mjs       # M2.2 AI 与考纲权重 38 项验收
+    ├── verify-ai.mjs       # M2.2 AI 与考纲权重 44 项验收
+    ├── verify-course.mjs   # M2.3 自学闭环 51 项验收
     ├── import-fixtures.mjs # 真实落盘导入（写 data/study.db 与 vault/）
     ├── serve-desk.mjs      # 本地夹具服务（不经 DSH 也能验收前端）
     └── ui-probe.mjs        # 无头 Chrome + CDP 的界面验收
@@ -72,6 +79,7 @@ dsh plugin --profile desktop add link:<D_WORKSPACE>/dsh-selfstudy
 node scripts/verify-bundle.mjs && node scripts/smoke.mjs
 node scripts/verify-import.mjs    # M2.1：需先本地生成 fixtures/*.pdf
 node scripts/verify-ai.mjs        # M2.2：纯离线，用假 llm 桩
+node scripts/verify-course.mjs    # M2.3：纯离线，树/讲义/出卡/费曼/学完全链路
 ```
 
 ## 许可

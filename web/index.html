@@ -381,6 +381,43 @@
       .wlv b { color: var(--fg); font-weight: 650; }
       .pill.ai-ok { background: var(--ok-soft); color: var(--ok); }
       .pill.ai-off { background: var(--warn-soft); color: var(--warn); }
+
+      /* ── 自学树（M2.3） ─────────────────────────────────── */
+      .treetot { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--muted); margin: 0 0 8px; }
+      .treetot b { color: var(--fg); font-weight: 650; }
+      .tnode { border-bottom: 1px solid var(--line); }
+      .tnode:last-child { border-bottom: none; }
+      .tnode > .thead {
+        display: flex; align-items: center; gap: 6px;
+        padding: 8px 4px; cursor: pointer; font-size: 12.5px; font-weight: 560;
+      }
+      .tnode > .thead:hover { background: var(--hover, rgba(127,127,127,.06)); }
+      .tnode > .thead .caret { font-size: 10px; color: var(--muted); width: 10px; }
+      .tnode > .thead .role { font-size: 10px; color: var(--muted); font-weight: 500; }
+      .tnode > .tbody { padding: 0 0 6px 16px; }
+      .tunit {
+        display: flex; align-items: center; gap: 6px;
+        padding: 6px 6px; border-radius: 7px; cursor: pointer; font-size: 12px;
+      }
+      .tunit:hover { background: var(--hover, rgba(127,127,127,.06)); }
+      .tunit[aria-current="true"] { background: var(--accent-soft, rgba(90,120,255,.12)); }
+      .tunit .tname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .tunit .w { font: 10px/1 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); }
+      .tunit .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line); flex: none; }
+      .tunit .dot.pending { background: var(--warn, #c99a2e); }
+      .tunit .dot.done { background: var(--ok, #2f9e5f); }
+      .tunit.skip { opacity: .45; }
+      .lesbody { max-height: 56vh; overflow: auto; padding: 2px 4px; }
+      .lesbody h1 { font-size: 17px; margin: 14px 0 8px; }
+      .lesbody h2 { font-size: 15px; margin: 16px 0 8px; }
+      .lesbody h3 { font-size: 13.5px; margin: 14px 0 6px; }
+      .lesbody p { margin: 8px 0; }
+      .lesbody ul, .lesbody ol { margin: 8px 0 8px 18px; }
+      .lesbody li { margin: 4px 0; }
+      .lesbody table { margin: 10px 0; }
+      .lesbody blockquote { margin: 10px 0; padding: 6px 12px; border-left: 3px solid var(--line); color: var(--muted); }
+      .lesfeyn { margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 12.5px; }
+      .lesfeyn .lv { font-weight: 650; }
     </style>
   </head>
   <body>
@@ -405,6 +442,7 @@
       <button role="tab" data-tab="cards" aria-selected="false">题库</button>
       <button role="tab" data-tab="docs" aria-selected="false">资料</button>
       <button role="tab" data-tab="syllabus" aria-selected="false">考纲</button>
+      <button role="tab" data-tab="study" aria-selected="false">自学</button>
     </nav>
 
     <main>
@@ -603,6 +641,108 @@
         </div>
       </section>
 
+      <!-- 自学（M2.3）：树 → 讲义 → 出卡 → 费曼 -->
+      <section id="panel-study" hidden>
+        <div class="split">
+          <div class="pane">
+            <header>
+              <span id="treeHead">自学路线</span>
+              <span class="spacer" style="flex: 1"></span>
+              <button id="treeReload" title="重新读取资料与权重">刷新</button>
+            </header>
+            <div class="body">
+              <div class="toolbar" style="margin: 0 0 8px">
+                <label class="field" style="margin: 0; flex: 1">
+                  <span>阶段</span>
+                  <select id="treePhase">
+                    <option value="midterm">期中</option>
+                    <option value="final">期末</option>
+                  </select>
+                </label>
+                <button class="primary" id="treeEnsure">生成课程</button>
+              </div>
+              <p class="note" id="treeLog" style="margin: 0 0 8px; white-space: pre-wrap"></p>
+              <div class="treetot" id="treeTotals"></div>
+              <div id="treeList"></div>
+              <div class="empty" id="treeEmpty">先到「资料」导入教材或课件，再到「考纲」标权重</div>
+            </div>
+          </div>
+
+          <div class="pane">
+            <header>
+              <span id="lesHead">讲义</span>
+              <span class="spacer" style="flex: 1"></span>
+              <span class="pill" id="lesPill" hidden></span>
+            </header>
+            <div class="body">
+              <div class="empty" id="lesEmpty">左侧选一个单元开始自学</div>
+
+              <div id="lesWrap" hidden>
+                <div class="toolbar" style="margin: 0 0 10px">
+                  <button id="lesOrigin">原文</button>
+                  <button id="lesTeach" class="primary">AI 自学</button>
+                  <button id="lesReTeach" title="忽略已有讲义，重新生成">重讲</button>
+                  <button id="lesCards">出卡</button>
+                  <button id="lesDone">标记学完</button>
+                </div>
+
+                <div class="lesbody" id="lesBody" hidden></div>
+                <div class="reader" id="lesOriginBox" hidden></div>
+
+                <div class="pane" style="margin-top: 14px">
+                  <header>追问（??? 表示接着讲）</header>
+                  <div class="body">
+                    <textarea id="lesQ" rows="2" placeholder="??? 接着讲 / 这里为什么成立？"></textarea>
+                    <div class="toolbar" style="margin: 8px 0 0">
+                      <button class="primary" id="lesAsk">提问</button>
+                      <span class="note" id="lesAskHint">讲义会追加「追讲」小节</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="pane" style="margin-top: 14px">
+                  <header>费曼自测</header>
+                  <div class="body">
+                    <p class="note" style="margin-top: 0">合上讲义，用自己的话讲一遍。AI 会按 0–5 档评分并指出漏洞。</p>
+                    <textarea id="lesNote" rows="4" placeholder="我认为这一节的因果是……"></textarea>
+                    <div class="toolbar" style="margin: 8px 0 0">
+                      <label class="field" style="margin: 0">
+                        <span>自评</span>
+                        <select id="lesSelf">
+                          <option value="0">0 完全讲不出</option>
+                          <option value="1">1 只记得名词</option>
+                          <option value="2">2 能复述结论</option>
+                          <option value="3">3 能讲清因果</option>
+                          <option value="4">4 能举例与反例</option>
+                          <option value="5">5 能教别人并指出边界</option>
+                        </select>
+                      </label>
+                      <button class="primary" id="lesFeyn">提交评分</button>
+                    </div>
+                    <div class="lesfeyn" id="lesFeynOut" hidden></div>
+                  </div>
+                </div>
+
+                <div class="pane" style="margin-top: 14px">
+                  <header>
+                    手动出卡
+                    <span class="spacer" style="flex: 1"></span>
+                    <span class="note">离线也能用，卡进审核队列</span>
+                  </header>
+                  <div class="body">
+                    <label class="field wide"><span>正面</span><input id="manFront" type="text" placeholder="问什么" /></label>
+                    <label class="field wide" style="margin-top: 8px"><span>背面</span><textarea id="manBack" rows="3" placeholder="答什么"></textarea></label>
+                    <div class="toolbar" style="margin: 8px 0 0">
+                      <button class="primary" id="manAdd">加入审核</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
     </main>
 
     <!-- 全屏流 -->
@@ -696,7 +836,9 @@
         let data = null
         try { data = await res.json() } catch { /* non-JSON error page */ }
         if (!res.ok || data?.ok === false) {
-          throw new Error(data?.error ?? `HTTP ${res.status}`)
+          // lib 的失败值是 `{ ok:false, reason, code }`，只有路由层的异常才是 `error`。
+          // 只读 `error` 会把「AI 不可用：宿主未挂载 LLM 服务」显示成 `HTTP 200`。
+          throw new Error(data?.error ?? data?.reason ?? `HTTP ${res.status}`)
         }
         return data
       }
@@ -1224,13 +1366,14 @@
         for (const b of document.querySelectorAll('#tabs button')) {
           b.setAttribute('aria-selected', String(b.dataset.tab === tab))
         }
-        for (const name of ['today', 'audit', 'review', 'cards', 'docs', 'syllabus']) {
+        for (const name of ['today', 'audit', 'review', 'cards', 'docs', 'syllabus', 'study']) {
           $(`panel-${name}`).hidden = name !== tab
         }
         if (tab === 'audit' || tab === 'review') loadPreviews().catch((e) => toast(e.message, true))
         if (tab === 'cards') loadCardList().catch((e) => toast(e.message, true))
         if (tab === 'docs') loadResources().catch((e) => toast(e.message, true))
         if (tab === 'syllabus') loadSyllabus().catch((e) => toast(e.message, true))
+        if (tab === 'study') loadTree().catch((e) => toast(e.message, true))
       }
 
       /* ── overlay: audit (A/X/E) and review (space/1-4/u) ───── */
@@ -1604,6 +1747,366 @@
             .catch((e) => toast(e.message, true))
         }
       })
+
+      /* ── 自学（M2.3）：树 → 讲义 → 出卡 → 费曼 ─────────────── */
+      const DEPTH_TEXT = { skim: '速览', standard: '常规', deep: '深挖' }
+      const FE_TEXT = {
+        0: '完全讲不出', 1: '只记得名词', 2: '能复述结论',
+        3: '能讲清因果', 4: '能举例与反例', 5: '能教别人并指出边界',
+      }
+      const studyState = {
+        phase: 'midterm',
+        tree: null,
+        open: new Set(),
+        unit: null,       // { id, title, lessonId, weight, fileRelPath, subjectId }
+        view: 'lesson',   // 'lesson' | 'origin'
+        busy: false,
+      }
+
+      function stLog(message) { $('treeLog').textContent = message }
+
+      function unitKey(resourceId, unitId) { return `${resourceId}::${unitId}` }
+
+      async function loadTree() {
+        if (!state.subjectId) {
+          studyState.tree = null
+          renderTree()
+          return
+        }
+        const archived = ''
+        const res = await api(`study/tree?subject=${encodeURIComponent(state.subjectId)}&phase=${studyState.phase}${archived}`)
+        studyState.tree = res
+        for (const r of res.resources) studyState.open.add(r.id)
+        renderTree()
+      }
+
+      function renderTree() {
+        const tree = studyState.tree
+        const host = $('treeList')
+        const tot = $('treeTotals')
+        if (!tree || tree.resources.length === 0) {
+          host.innerHTML = ''
+          tot.innerHTML = ''
+          $('treeEmpty').hidden = false
+          return
+        }
+        $('treeEmpty').hidden = true
+
+        const t = tree.totals
+        tot.innerHTML = `
+          <span>单元 <b>${t.units}</b></span>
+          <span>跳过 <b>${t.skipped}</b></span>
+          <span>深挖 <b>${t.deep}</b></span>
+          <span>课节 <b>${t.lessons}</b></span>
+          <span>待审卡 <b>${t.pendingCards}</b></span>
+          ${tree.weighted ? '' : '<span>未标权重，全部按 2 档</span>'}`
+
+        host.innerHTML = tree.resources.map((res) => {
+          const open = studyState.open.has(res.id)
+          const units = res.units.map((u) => {
+            const cur = studyState.unit?.id === u.id ? 'true' : 'false'
+            const dot = u.lesson?.status === 'completed' ? 'done' : (u.lesson ? 'pending' : '')
+            const flag = u.weight === 0 ? ' skip' : ''
+            const badge = u.lesson ? `${u.lesson.mastery}/5` : '未学'
+            return `
+              <div class="tunit${flag}" role="button" tabindex="0" data-unit="${esc(u.id)}"
+                   data-res="${esc(res.id)}" aria-current="${cur}"
+                   title="${esc(u.title)}${u.topics.length ? ` · ${esc(u.topics.join('、'))}` : ''}">
+                <span class="dot ${dot}"></span>
+                <span class="tname">${esc(u.seq)}. ${esc(u.title)}</span>
+                <span class="w">${u.weight}档 · ${esc(DEPTH_TEXT[u.depth] ?? '—')}</span>
+                <span class="w">${esc(badge)}</span>
+              </div>`
+          }).join('')
+          return `
+            <div class="tnode" data-node="${esc(res.id)}">
+              <div class="thead" role="button" tabindex="0" data-toggle="${esc(res.id)}">
+                <span class="caret">${open ? '▾' : '▸'}</span>
+                <span>${esc(res.title)}</span>
+                <span class="role">${esc(ROLE_LABEL[res.docRole] ?? res.docRole)} · v${res.version} · ${res.units.length} 单元</span>
+              </div>
+              <div class="tbody" ${open ? '' : 'hidden'}>${units || '<div class="note" style="padding:6px">这份资料还没有切出单元</div>'}</div>
+            </div>`
+        }).join('')
+      }
+
+      function findUnit(unitId) {
+        const tree = studyState.tree
+        if (!tree) return null
+        for (const res of tree.resources) {
+          for (const u of res.units) if (u.id === unitId) return { res, unit: u }
+        }
+        return null
+      }
+
+      function selectUnit(unitId) {
+        const hit = findUnit(unitId)
+        if (!hit) return
+        studyState.unit = { ...hit.unit, resourceId: hit.res.id }
+        studyState.view = 'lesson'
+        renderTree()
+        openLesson()
+      }
+
+      function lessonHost() { return $('lesBody') }
+
+      function renderLesson(lesson) {
+        $('lesEmpty').hidden = true
+        $('lesWrap').hidden = false
+        $('lesHead').textContent = lesson.title
+        const pill = $('lesPill')
+        pill.hidden = false
+        const src = lesson.status === 'completed' ? '已学完' : (lesson.content ? '有讲义' : '未学')
+        pill.textContent = `${lesson.weight} 档 · ${DEPTH_TEXT[lesson.depth] ?? '—'} · ${src}`
+        pill.className = `pill${lesson.content ? ' ai-ok' : ' ai-off'}`
+
+        const body = lessonHost()
+        body.hidden = studyState.view !== 'lesson'
+        $('lesOriginBox').hidden = studyState.view !== 'origin'
+        if (studyState.view === 'origin') return
+
+        if (!lesson.content) {
+          body.innerHTML = '<p class="note" style="margin:0">还没有讲义：点「AI 自学」按权重生成，或直接「原文」自己读。</p>'
+          return
+        }
+        renderMarkdown(body, lesson.content)
+      }
+
+      async function openLesson() {
+        const u = studyState.unit
+        if (!u) return
+        $('lesEmpty').hidden = true
+        $('lesWrap').hidden = false
+        $('lesHead').textContent = u.title
+        $('lesFeynOut').hidden = true
+        $('lesQ').value = ''
+
+        // 原文始终可看：直接指向金库里的单元 md
+        const base = vaultUrl(state.subjectId, u.fileRelPath ?? '')
+        const originBox = $('lesOriginBox')
+        originBox.textContent = '读取原文…'
+        try {
+          const res = await fetch(base, { headers: { accept: 'text/markdown, text/plain' } })
+          if (!res.ok) throw new Error(`HTTP ${res.status}`)
+          const text = await res.text()
+          renderMarkdown(originBox, text, base)
+        } catch (error) {
+          originBox.textContent = `原文读取失败：${error.message}`
+        }
+
+        const lessonId = u.lesson?.id ?? ''
+        if (!lessonId) {
+          renderLesson({
+            id: '', title: u.title, content: '', status: 'new', weight: u.weight,
+            depth: u.depth, mastery: 0,
+          })
+          $('lesPill').textContent = `${u.weight} 档 · ${DEPTH_TEXT[u.depth] ?? '—'} · 尚未建课`
+          $('lesPill').className = 'pill ai-off'
+          return
+        }
+        try {
+          const got = await api(`study/lesson?id=${encodeURIComponent(lessonId)}`)
+          renderLesson(got.lesson)
+        } catch (error) {
+          toast(error.message, true)
+        }
+      }
+
+      /** 建课：把当前阶段的非零权重单元落成 study_lessons。 */
+      async function ensureCourse() {
+        if (!state.subjectId) { toast('先选学科', true); return }
+        $('treeEnsure').disabled = true
+        stLog('正在按权重建课…')
+        try {
+          const res = await api('study/course/ensure', {
+            method: 'POST',
+            body: { subjectId: state.subjectId, phase: studyState.phase },
+          })
+          if (!res.ok) { stLog(`✘ ${res.reason}`); toast(res.reason, true); return }
+          const skipped = Array.isArray(res.skipped) ? res.skipped.length : 0
+          stLog(`✔ 课程 ${res.courseId}：${res.lessons} 节${skipped ? `，跳过 ${skipped} 个 0 档单元` : ''}`)
+          await loadTree()
+          if (studyState.unit) {
+            const hit = findUnit(studyState.unit.id)
+            if (hit) { studyState.unit = { ...hit.unit, resourceId: hit.res.id }; await openLesson() }
+          }
+        } catch (error) {
+          stLog(`✘ ${error.message}`)
+          toast(error.message, true)
+        } finally {
+          $('treeEnsure').disabled = false
+        }
+      }
+
+      async function teach(force) {
+        const u = studyState.unit
+        if (!u?.lesson?.id) { toast('先「生成课程」', true); return }
+        if (studyState.busy) return
+        studyState.busy = true
+        $('lesTeach').disabled = true
+        $('lesReTeach').disabled = true
+        $('lesPill').textContent = '模型生成中…'
+        $('lesPill').className = 'pill ai-off'
+        try {
+          const res = await api('study/teach', {
+            method: 'POST',
+            body: { lessonId: u.lesson.id, force: force === true },
+          })
+          if (!res.ok) { toast(res.reason, true); return }
+          if (res.source === 'cache') toast('讲义已存在，用「重讲」可覆盖')
+          else if (res.source === 'excerpt') toast('AI 不可用，已写入原文摘录讲义')
+          else toast(`讲义已生成（${res.model}）`)
+          studyState.view = 'lesson'
+          renderLesson(res.lesson)
+          await loadTree()
+        } catch (error) {
+          toast(error.message, true)
+        } finally {
+          studyState.busy = false
+          $('lesTeach').disabled = false
+          $('lesReTeach').disabled = false
+        }
+      }
+
+      async function askFurther() {
+        const u = studyState.unit
+        if (!u?.lesson?.id) { toast('先「生成课程」', true); return }
+        const question = $('lesQ').value.trim()
+        if (question === '') { toast('写个问题，或输入 ??? 接着讲', true); return }
+        $('lesAsk').disabled = true
+        $('lesAskHint').textContent = '模型思考中…'
+        try {
+          const res = await api('study/explain', {
+            method: 'POST',
+            body: { lessonId: u.lesson.id, question },
+          })
+          if (!res.ok) { toast(res.reason, true); return }
+          $('lesQ').value = ''
+          studyState.view = 'lesson'
+          renderLesson(res.lesson)
+          lessonHost().scrollTop = lessonHost().scrollHeight
+        } catch (error) {
+          toast(error.message, true)
+        } finally {
+          $('lesAsk').disabled = false
+          $('lesAskHint').textContent = '讲义会追加「追讲」小节'
+        }
+      }
+
+      async function makeCards() {
+        const u = studyState.unit
+        if (!u?.lesson?.id) { toast('先「生成课程」', true); return }
+        $('lesCards').disabled = true
+        toast('正在按权重出卡…')
+        try {
+          const res = await api('study/cards', { method: 'POST', body: { lessonId: u.lesson.id } })
+          if (!res.ok) { toast(res.reason, true); return }
+          const extra = res.duplicates ? `，跳过重复 ${res.duplicates}` : ''
+          toast(`写入 ${res.written} 张待审卡${extra}${res.inBand ? '' : '（张数超出权重区间）'}`)
+          await loadTree()
+          await loadDashboard().catch(() => {})
+        } catch (error) {
+          toast(error.message, true)
+        } finally {
+          $('lesCards').disabled = false
+        }
+      }
+
+      async function addManual() {
+        const u = studyState.unit
+        const front = $('manFront').value.trim()
+        const back = $('manBack').value.trim()
+        if (front === '' || back === '') { toast('正面与背面都要填', true); return }
+        try {
+          const res = await api('study/card', {
+            method: 'POST',
+            body: {
+              subjectId: state.subjectId,
+              unitId: u?.id ?? '',
+              lessonId: u?.lesson?.id ?? '',
+              front, back,
+            },
+          })
+          if (!res.ok) { toast(res.reason ?? '写入失败', true); return }
+          $('manFront').value = ''
+          $('manBack').value = ''
+          toast('已加入审核队列')
+          await loadTree()
+          await loadDashboard().catch(() => {})
+        } catch (error) { toast(error.message, true) }
+      }
+
+      async function gradeFeyn() {
+        const u = studyState.unit
+        if (!u?.lesson?.id) { toast('先「生成课程」', true); return }
+        const note = $('lesNote').value.trim()
+        if (note.length < 10) { toast('至少写两句，太短评不出漏洞', true); return }
+        $('lesFeyn').disabled = true
+        try {
+          const res = await api('study/feynman', {
+            method: 'POST',
+            body: { lessonId: u.lesson.id, note, selfLevel: Number($('lesSelf').value) },
+          })
+          if (!res.ok) { toast(res.reason, true); return }
+          const out = $('lesFeynOut')
+          out.hidden = false
+          const gaps = (res.gaps ?? []).map((g) => `<li>${esc(g)}</li>`).join('')
+          out.innerHTML = `
+            <div class="lv">${res.mode === 'ai' ? `AI 评分 ${res.level}/5` : `自评 ${res.level}/5`} · ${esc(FE_TEXT[res.level] ?? '')}</div>
+            ${res.verdict ? `<p style="margin:6px 0">${esc(res.verdict)}</p>` : ''}
+            ${gaps ? `<div class="note">漏洞</div><ul>${gaps}</ul>` : ''}
+            ${res.next ? `<div class="note">下一步：${esc(res.next)}</div>` : ''}`
+          await loadTree()
+        } catch (error) {
+          toast(error.message, true)
+        } finally {
+          $('lesFeyn').disabled = false
+        }
+      }
+
+      async function markDone() {
+        const u = studyState.unit
+        if (!u?.lesson?.id) { toast('先「生成课程」', true); return }
+        try {
+          const res = await api('study/lesson/complete', { method: 'POST', body: { lessonId: u.lesson.id } })
+          if (!res.ok) { toast(res.reason ?? '标记失败', true); return }
+          toast('已标记学完')
+          await openLesson()
+          await loadTree()
+          await loadDashboard().catch(() => {})
+        } catch (error) { toast(error.message, true) }
+      }
+
+      $('treeReload').addEventListener('click', () => { stLog(''); loadTree().catch((e) => toast(e.message, true)) })
+      $('treeEnsure').addEventListener('click', () => ensureCourse())
+      $('treePhase').addEventListener('change', (event) => {
+        studyState.phase = event.target.value
+        stLog('')
+        loadTree().catch((e) => toast(e.message, true))
+      })
+      $('treeList').addEventListener('click', (event) => {
+        const toggle = event.target.closest('[data-toggle]')
+        if (toggle) {
+          const id = toggle.dataset.toggle
+          if (studyState.open.has(id)) studyState.open.delete(id)
+          else studyState.open.add(id)
+          renderTree()
+          return
+        }
+        const unit = event.target.closest('[data-unit]')
+        if (unit) selectUnit(unit.dataset.unit)
+      })
+      $('lesOrigin').addEventListener('click', () => {
+        studyState.view = studyState.view === 'origin' ? 'lesson' : 'origin'
+        if (studyState.unit) openLesson()
+      })
+      $('lesTeach').addEventListener('click', () => teach(false))
+      $('lesReTeach').addEventListener('click', () => teach(true))
+      $('lesCards').addEventListener('click', () => makeCards())
+      $('lesAsk').addEventListener('click', () => askFurther())
+      $('lesDone').addEventListener('click', () => markDone())
+      $('lesFeyn').addEventListener('click', () => gradeFeyn())
+      $('manAdd').addEventListener('click', () => addManual())
 
       /* ── wiring ────────────────────────────────────────────── */
       async function refreshAll() {
