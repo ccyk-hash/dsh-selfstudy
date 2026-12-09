@@ -162,10 +162,13 @@ function request(route, { method = 'GET', url = '/selfstudy/api/ping', headers =
 const { ctx: hostCtx, captured } = makeHostContext()
 try {
   hostApply(hostCtx)
-  if (captured.injected.length === 1 && captured.injected[0][0] === 'webServer') {
-    ok('host apply 以 ctx.inject(["webServer"]) 注册', JSON.stringify(captured.injected))
+  // llm is injected first and optionally (plan §1.2 第 5 条); webServer is the
+  // one that must always be present. A host without llm must still boot.
+  const deps = captured.injected.map((d) => d[0])
+  if (deps[0] === 'llm' && deps.includes('webServer')) {
+    ok('host apply 以 ctx.inject(["llm"]) + (["webServer"]) 注册', JSON.stringify(captured.injected))
   } else {
-    bad('host apply 以 ctx.inject(["webServer"]) 注册', JSON.stringify(captured.injected))
+    bad('host apply 以 ctx.inject(["llm"]) + (["webServer"]) 注册', JSON.stringify(captured.injected))
   }
   if (captured.route?.kind === 'prefix' && captured.route?.path === '/selfstudy') {
     ok('路由为 prefix /selfstudy', `${captured.route.kind} ${captured.route.path}`)

@@ -91,27 +91,51 @@ console.log('3. 金库与资源台账')
 {
   const resources = db.prepare('SELECT id, subject_id, doc_role, vault_rel_dir, status, title FROM resources').all()
   const units = db.prepare('SELECT COUNT(*) n FROM resource_units').get().n
-  resources.length === units
-    ? ok(`resources ${resources.length} = resource_units ${units}`)
-    : fail(`resources ${resources.length} ≠ units ${units}`)
+
+  // 一个资源对应多个 unit 是正常形态（一份教材切多章），所以不能拿总数相等当不变式。
+  // 真正要守住的是引用完整性：unit 都挂在存在的资源上，且每个资源至少有一个 unit。
+  const orphanUnits = db.prepare(`
+    SELECT COUNT(*) n FROM resource_units u
+     WHERE NOT EXISTS (SELECT 1 FROM resources r WHERE r.id = u.resource_id)
+  `).get().n
+  const unitlessResources = db.prepare(`
+    SELECT COUNT(*) n FROM resources r
+     WHERE NOT EXISTS (SELECT 1 FROM resource_units u WHERE u.resource_id = r.id)
+  `).get().n
+  orphanUnits === 0 && unitlessResources === 0
+    ? ok(`resources ${resources.length} ↔ resource_units ${units} 引用完整（多 unit 属正常）`)
+    : fail(`资源台账断链：孤儿 unit ${orphanUnits}，无 unit 资源 ${unitlessResources}`)
 
   const canon = resources.filter((r) => r.status === 'canonical').length
   const arch = resources.filter((r) => r.status === 'archived').length
   ok(`canonical ${canon} / archived ${arch}`)
 
-  // every vault html must belong to exactly one resource
+  // 每个资源的金库目录里必须至少有一份渲染产物。旧导入器产出 `<dir>/*.html`，
+  // M2.1 新导入器产出 `index.md + chapters/*.md`，两种形态都算数。
+  const RENDERED = new Set(['.html', '.md'])
   const htmlOnDisk = []
   const walk = (dir) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       const p = join(dir, e.name)
       if (e.isDirectory()) walk(p)
-      else if (extname(e.name).toLowerCase() === '.html') htmlOnDisk.push(p)
+      else if (RENDERED.has(extname(e.name).toLowerCase())) htmlOnDisk.push(p)
     }
   }
   walk(join(DATA_DIR, 'vault'))
-  htmlOnDisk.length === resources.length
-    ? ok(`vault 内 HTML ${htmlOnDisk.length} 份 = resources ${resources.length} 条`)
-    : fail(`vault HTML ${htmlOnDisk.length} 份 ≠ resources ${resources.length} 条`)
+  const emptyDirs = []
+  for (const r of resources) {
+    const dir = join(DATA_DIR, 'vault', r.subject_id, r.vault_rel_dir)
+    if (!existsSync(dir)) { emptyDirs.push(`${r.subject_id}/${r.vault_rel_dir}（目录缺失）`); continue }
+    const has = readdirSync(dir, { withFileTypes: true }).some((e) => {
+      if (!e.isDirectory()) return RENDERED.has(extname(e.name).toLowerCase())
+      const sub = join(dir, e.name)
+      return readdirSync(sub).some((f) => RENDERED.has(extname(f).toLowerCase()))
+    })
+    if (!has) emptyDirs.push(`${r.subject_id}/${r.vault_rel_dir}（无渲染文件）`)
+  }
+  emptyDirs.length === 0
+    ? ok(`vault 渲染产物 ${htmlOnDisk.length} 份覆盖全部 ${resources.length} 个资源`)
+    : fail(`${emptyDirs.length} 个资源无可渲染内容：${emptyDirs.slice(0, 3).join(' | ')}`)
 
   // plan requires canonical teaching material, so at least some canonical exists
   if (canon === 0) fail('没有任何 canonical 资源')
