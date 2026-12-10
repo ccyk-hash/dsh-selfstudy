@@ -21,7 +21,29 @@ DeepSeek Harness（DSH）自学插件：分科金库、FSRS-5 复习流、错题
   按 `study_phase` 权重动态自学（`0` 跳过、`3` 深挖出 6–8 张卡、`1` 速览出 1–2 张）、
   `???` 断点追讲、费曼 `0–5` 级检验（无模型退化为自评）、离线手动出卡通道。
   无模型时讲义退回纯文本摘录（HTML 单元先剥标签再裁切），离线阅读与手动出卡 100% 可用。
-- 后续按 M3 → M4 分阶段推进，每阶段合并回 `main` 并打 Tag。
+- **M3.1 已完成**：阶段横幅与权重联动（期中/期末切换提示保持率目标）、
+  每日备份面板（同日幂等、只留最近 N 份）、题库双向写（新建/编辑/删除，
+  编辑时可选「退回待审」）、`Ctrl+V` 剪贴板贴图落盘并插入 Markdown 引用。
+- **M3.2 已完成**：分科错题本。四档错因（`知识缺口`/`记忆错误`/`计算失误`/`审题失误`）
+  与库内 `CHECK` 约束逐字对齐；同章满 3 题给出「该回头看了」的提醒，且提醒
+  **按全科统计、不被列表筛选吃掉**；`ai_note` 是缓存不是日志（模型不可用时返回
+  `AI_UNAVAILABLE` 且绝不写空串，改题干才作废旧解析，只改错因保留）；
+  一键转卡进 `pending` 并幂等复用，删错题不连带删卡。
+  离线时解析退回「手写解析」通道，错题本在无模型下 100% 可用。
+- **M3.3 已完成**：按 `考纲权重 × (1 + 错题系数)` 预填出卷蓝图（每章给权重、
+  错题数、可考库存与配题数），支持挂 `exam_sample` 样卷读题型配比、无样卷走
+  `名词解释 0.3 / 简答 0.45 / 计算 0.25` 的默认配比；未分章的 `.` 章若仍有卡片
+  也按权重 2 参与命题（否则整卷退化成单一题型）。配题按题型分桶配额，库存不足
+  时按到期顺序从本章其余卡补齐，**宁可比例失真也不掉题量**。出卷后独立窗口
+  `/selfstudy/exam/<id>/print` 加载 KaTeX `mhchem` 与 `SmilesDrawer`，A4 分页、
+  打印媒体下隐藏工具条、`.q` 断页保护；预留 `.tex` / `.md` 导出；答案页每题
+  一个「记入错题」按钮，一键回流 `mistakes`。
+- 后续按 M4 分阶段推进，每阶段合并回 `main` 并打 Tag。
+
+## 已知问题
+
+存量数据的清洗、重抽取、主键重算一律登记在 [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md)，
+等 M3/M4 结构收口后统一治理，不在阶段开发中途动历史行。
 
 ## 结构
 
@@ -33,7 +55,11 @@ dsh-selfstudy/
 │   ├── study.js      # FSRS-5 调度、审核队列、复习流
 │   ├── importer.js   # 四类资料导入、MinerU 胶水、版本治理、断链自愈
 │   ├── ai.js         # 宿主 LLM 代理、化学输出约定、考纲权重
-│   └── course.js     # 自学路线树、建课、讲义、出卡、追讲、费曼、标记学完
+│   ├── course.js     # 自学路线树、建课、讲义、出卡、追讲、费曼、标记学完
+│   ├── phase.js      # 阶段过滤（normal/midterm/final）与复习队列权重
+│   ├── backup.js     # study.db 每日滚动备份（同日幂等、保留 7 份）
+│   ├── images.js     # Ctrl+V 贴图落盘、去重、user_images/ 相对路径
+│   └── mistakes.js   # 错题本：四档错因、同章提醒、ai_note 缓存、一键转卡
 ├── web/index.html    # 单文件前端（经同源 iframe 加载，天然 CSS 隔离）
 ├── assets/
 │   ├── katex/        # KaTeX + mhchem（离线公式与化学方程式）
@@ -45,9 +71,16 @@ dsh-selfstudy/
     ├── verify-import.mjs   # M2.1 导入 35 项验收
     ├── verify-ai.mjs       # M2.2 AI 与考纲权重 44 项验收
     ├── verify-course.mjs   # M2.3 自学闭环 51 项验收
+    ├── verify-phase.mjs    # M3.1 阶段过滤与备份 27 项验收
+    ├── verify-mistakes.mjs # M3.2 错题本 39 项验收
+    ├── verify-exam.mjs     # M3.3 加权出卷与打印 48 项验收
+    ├── verify-agent.mjs    # M3.4 DOCX 导入 / dsh-tools / `/study` 命令 90 项验收
     ├── import-fixtures.mjs # 真实落盘导入（写 data/study.db 与 vault/）
     ├── serve-desk.mjs      # 本地夹具服务（不经 DSH 也能验收前端）
-    └── ui-probe.mjs        # 无头 Chrome + CDP 的界面验收
+    ├── ui-probe.mjs        # 无头 Chrome + CDP 的界面验收
+    ├── ui-probe-m3.mjs     # M3.1 界面验收（备份 / 阶段横幅 / 题库双向写 / 贴图）
+    ├── ui-probe-m3b.mjs    # M3.2 界面验收（错题录入 → 提醒 → 解析 → 转卡 → 删）
+    └── ui-probe-m3c.mjs    # M3.3 界面验收（蓝图 / 出卷 / A4 打印 / 错题回流）
 ```
 
 ## 夹具
@@ -80,6 +113,18 @@ node scripts/verify-bundle.mjs && node scripts/smoke.mjs
 node scripts/verify-import.mjs    # M2.1：需先本地生成 fixtures/*.pdf
 node scripts/verify-ai.mjs        # M2.2：纯离线，用假 llm 桩
 node scripts/verify-course.mjs    # M2.3：纯离线，树/讲义/出卡/费曼/学完全链路
+node scripts/verify-phase.mjs     # M3.1：阶段过滤 / 权重优先 / 备份滚动
+node scripts/verify-mistakes.mjs  # M3.2：错题本四档 / 同章提醒 / 缓存 / 转卡
+node scripts/verify-exam.mjs      # M3.3：蓝图权重 / 题型配比 / 打印页 / 导出
+node scripts/verify-agent.mjs     # M3.4：DOCX 解析入库 / 4 个 dsh-tools / `/study` 命令族
+```
+
+界面验收需要先起夹具服务（`node scripts/serve-desk.mjs --port 4199`），再：
+
+```bash
+node scripts/ui-probe-m3.mjs  --url http://127.0.0.1:4199/selfstudy/
+node scripts/ui-probe-m3b.mjs --url http://127.0.0.1:4199/selfstudy/
+node scripts/ui-probe-m3c.mjs --url http://127.0.0.1:4199/selfstudy/ --out D:/tmp/ui-m3c
 ```
 
 ## 许可

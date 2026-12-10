@@ -55,7 +55,10 @@ function makeHostContext() {
       captured.disposers.push({ label, fn })
       return () => {}
     },
-    logger: { warn: (...a) => console.log('  [host:warn]', ...a) },
+    logger: { info: () => {}, warn: (...a) => console.log('  [host:warn]', ...a) },
+    get(name) {
+      return name === 'webServer' ? scope.webServer : undefined
+    },
   }
   const ctx = {
     inject(deps, cb) {
