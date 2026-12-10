@@ -23,7 +23,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { openStudyDb } from '../lib/db.js'
 import {
   listSubjects, subjectDashboard, listCards, auditQueue, reviewQueue,
-  applyAudit, gradeCard, undoReview, reviewStreak, setStudyPhase,
+  reviewQueueDetailed, applyAudit, gradeCard, undoReview, reviewStreak,
+  setStudyPhase, setSubjectStatus, createCard, updateCard, deleteCard,
 } from '../lib/study.js'
 import {
   CONFLICT_ACTIONS, DOC_ROLES, listResources, listResourceUnits,
@@ -38,6 +39,18 @@ import {
   explainFurther, extractLessonCards, addManualCard, gradeFeynman,
   completeLesson, WEIGHT_PHASES, DEPTH_LABEL, CARD_BAND, FEYNMAN_LABEL,
 } from '../lib/course.js'
+import {
+  saveUserImage, resolveUserImage, IMAGE_DIR, IMAGE_URL_PREFIX,
+} from '../lib/images.js'
+import { ensureDailyBackup, listBackups, BACKUP_DIR, BACKUP_KEEP } from '../lib/backup.js'
+import {
+  ERR_TYPES, CHAP_ALERT_THRESHOLD, createMistake, updateMistake, deleteMistake,
+  listMistakes, explainMistake, setMistakeNote, mistakeToCard,
+} from '../lib/mistakes.js'
+import {
+  buildBlueprint, createExam, listExams, getExam, deleteExam, addExamMistake,
+  examForPrint, toLatex, toMarkdown, DEFAULT_TOTAL, TYPE_ORDER, readSampleHtml,
+} from '../lib/exam.js'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -80,6 +93,11 @@ const dbPath = join(dir, 'study.db')
   src.close()
 }
 const { db } = openStudyDb(dir)
+/**
+ * 夹具的数据目录：贴图与备份都落在这里，**不碰**真实 `data/`。
+ * 打开库时 `openStudyDb` 已经做了今日备份，所以备份面板天然有一份可看。
+ */
+const DATA_DIR = dir
 /** 金库根：与生产一致，`<dataDir>/vault`。夹具服务不复制它（201 MB 且只读）。 */
 const VAULT_ROOT = join(dirname(SOURCE), 'vault')
 
@@ -149,7 +167,10 @@ const server = createServer(async (req, res) => {
       const q = url.searchParams
 
       if (route === 'subjects' && isRead) {
-        sendJson(res, 200, { subjects: listSubjects(db), streak: reviewStreak(db) })
+        sendJson(res, 200, {
+          subjects: listSubjects(db, { includeArchived: q.get('archived') === '1' }),
+          streak: reviewStreak(db),
+        })
         return
       }
       if (route === 'dashboard' && isRead) {
@@ -161,7 +182,15 @@ const server = createServer(async (req, res) => {
         return sendJson(res, 200, { cards: auditQueue(db, q.get('subject') ?? '', Number(q.get('limit') ?? 20)) })
       }
       if (route === 'review-queue' && isRead) {
-        return sendJson(res, 200, { cards: reviewQueue(db, q.get('subject') ?? '', Number(q.get('limit') ?? 30)) })
+        const { cards, policy } = reviewQueueDetailed(db, q.get('subject') ?? '', Number(q.get('limit') ?? 30))
+        return sendJson(res, 200, {
+          cards,
+          phase: policy.phase,
+          retention: policy.retention,
+          weighted: policy.weighted,
+          weightRows: policy.weightRows,
+          notice: policy.notice,
+        })
       }
       if (route === 'cards' && isRead) {
         return sendJson(res, 200, listCards(db, {
@@ -180,6 +209,67 @@ const server = createServer(async (req, res) => {
       }
       if (route === 'phase' && req.method === 'POST') {
         return sendJson(res, 200, { ok: true, ...setStudyPhase(db, await readBody(req)) })
+      }
+      if (route === 'subject/status' && req.method === 'POST') {
+        return sendJson(res, 200, { ok: true, ...setSubjectStatus(db, await readBody(req)) })
+      }
+      if (route === 'card/new' && req.method === 'POST') {
+        return sendJson(res, 200, { ok: true, ...createCard(db, await readBody(req)) })
+      }
+      if (route === 'card/update' && req.method === 'POST') {
+        return sendJson(res, 200, { ok: true, ...updateCard(db, await readBody(req)) })
+      }
+      if (route === 'card/delete' && req.method === 'POST') {
+        return sendJson(res, 200, { ok: true, ...deleteCard(db, await readBody(req)) })
+      }
+      if (route === 'mistakes' && req.method === 'GET') {
+        const subjectId = url.searchParams.get('subject') ?? ''
+        if (!subjectId) return sendJson(res, 400, { ok: false, error: '缺少 subject 参数：错题本按科记录' })
+        return sendJson(res, 200, listMistakes(db, {
+          subjectId,
+          chap: url.searchParams.get('chap') ?? '',
+          errType: url.searchParams.get('errType') ?? '',
+          q: url.searchParams.get('q') ?? '',
+          limit: Number(url.searchParams.get('limit') ?? 50),
+          offset: Number(url.searchParams.get('offset') ?? 0),
+        }))
+      }
+      if (route === 'mistake/types' && req.method === 'GET') {
+        return sendJson(res, 200, { ok: true, types: ERR_TYPES, threshold: CHAP_ALERT_THRESHOLD })
+      }
+      if (route === 'mistake/new' && req.method === 'POST') {
+        return sendJson(res, 200, { ok: true, ...createMistake(db, await readBody(req)) })
+      }
+      if (route === 'mistake/update' && req.method === 'POST') {
+        return sendJson(res, 200, { ok: true, ...updateMistake(db, await readBody(req)) })
+      }
+      if (route === 'mistake/delete' && req.method === 'POST') {
+        return sendJson(res, 200, { ok: true, ...deleteMistake(db, await readBody(req)) })
+      }
+      if (route === 'mistake/note' && req.method === 'POST') {
+        return sendJson(res, 200, { ok: true, ...setMistakeNote(db, await readBody(req)) })
+      }
+      if (route === 'mistake/explain' && req.method === 'POST') {
+        return sendJson(res, 200, await explainMistake(db, null, await readBody(req)))
+      }
+      if (route === 'mistake/to-card' && req.method === 'POST') {
+        return sendJson(res, 200, { ok: true, ...mistakeToCard(db, await readBody(req)) })
+      }
+      if (route === 'image' && req.method === 'POST') {
+        const saved = saveUserImage(DATA_DIR, await readBody(req))
+        return sendJson(res, 200, {
+          ok: true, ...saved,
+          url: `/selfstudy/${IMAGE_URL_PREFIX}/${saved.relPath.slice(IMAGE_DIR.length + 1)}`,
+        })
+      }
+      if (route === 'backups' && isRead) {
+        const items = listBackups(DATA_DIR).map((b) => ({
+          stamp: b.stamp, name: b.file.split(/[\\/]/).pop(), bytes: b.size,
+        }))
+        return sendJson(res, 200, { ok: true, keep: BACKUP_KEEP, dir: join(DATA_DIR, BACKUP_DIR), backups: items })
+      }
+      if (route === 'backup/now' && req.method === 'POST') {
+        return sendJson(res, 200, { ok: true, ...ensureDailyBackup(db, DATA_DIR) })
       }
       if (route === 'resources' && isRead) {
         return sendJson(res, 200, {
@@ -315,7 +405,107 @@ const server = createServer(async (req, res) => {
         // 传对象会被 String() 化成 `[object Object]`，报「课节不存在：[object Object]」。
         return sendJson(res, 200, completeLesson(db, String(body.lessonId ?? '')))
       }
+
+      // ── M3.3 考前出卷 ────────────────────────────────────────────
+      if (route === 'exam/defaults' && isRead) {
+        return sendJson(res, 200, { ok: true, totals: DEFAULT_TOTAL, typeOrder: TYPE_ORDER })
+      }
+      if (route === 'exam/blueprint' && (isRead || req.method === 'POST')) {
+        const body = req.method === 'POST' ? await readBody(req) : {}
+        const subjectId = String(body.subject ?? q.get('subject') ?? '')
+        if (!subjectId) return sendJson(res, 400, { ok: false, error: '缺少 subject 参数' })
+        const sampleResourceId = String(body.sample ?? q.get('sample') ?? '')
+        const sampleHtml = await readSampleHtml(VAULT_ROOT, sampleResourceId, db)
+        return sendJson(res, 200, buildBlueprint(db, {
+          subjectId,
+          phase: String(body.phase ?? q.get('phase') ?? ''),
+          total: Number(body.total ?? q.get('total') ?? 0),
+          sampleResourceId,
+          sampleHtml,
+        }))
+      }
+      if (route === 'exams' && isRead) {
+        const subjectId = q.get('subject') ?? ''
+        if (!subjectId) return sendJson(res, 400, { ok: false, error: '缺少 subject 参数' })
+        return sendJson(res, 200, listExams(db, { subjectId, limit: Number(q.get('limit') ?? 30) }))
+      }
+      if (route === 'exam' && isRead) {
+        const got = getExam(db, q.get('id') ?? '')
+        return sendJson(res, got.ok === false ? 404 : 200, got)
+      }
+      if (route === 'exam/print' && isRead) {
+        const got = examForPrint(db, q.get('id') ?? '')
+        return sendJson(res, got.ok === false ? 404 : 200, got)
+      }
+      if (route === 'exam/new' && req.method === 'POST') {
+        const body = await readBody(req)
+        const sampleResourceId = String(body.sampleResourceId ?? '')
+        const sampleHtml = await readSampleHtml(VAULT_ROOT, sampleResourceId, db)
+        return sendJson(res, 200, createExam(db, {
+          subjectId: String(body.subjectId ?? ''),
+          phase: String(body.phase ?? ''),
+          total: Number(body.total ?? 0),
+          title: String(body.title ?? ''),
+          sampleResourceId,
+          sampleHtml,
+        }))
+      }
+      if (route === 'exam/delete' && req.method === 'POST') {
+        const body = await readBody(req)
+        return sendJson(res, 200, { ok: true, ...deleteExam(db, body.id) })
+      }
+      if (route === 'exam/export' && isRead) {
+        const examId = q.get('id') ?? ''
+        const format = (q.get('format') ?? 'tex').toLowerCase()
+        const which = q.get('which') === 'answer' ? 'answer' : 'paper'
+        const got = getExam(db, examId)
+        if (got.ok === false) return sendJson(res, 404, got)
+        const stem = String(examId).replace(/[^\w.-]+/g, '_').slice(-40)
+        if (format === 'md') {
+          res.statusCode = 200
+          res.setHeader('content-type', 'text/markdown; charset=utf-8')
+          res.setHeader('content-disposition', `attachment; filename="${stem}.md"`)
+          res.end(toMarkdown(got.exam, which))
+          return
+        }
+        res.statusCode = 200
+        res.setHeader('content-type', 'application/x-tex; charset=utf-8')
+        res.setHeader('content-disposition', `attachment; filename="${stem}.tex"`)
+        res.end(toLatex(got.exam, which))
+        return
+      }
+      if (route === 'exam/mistake' && req.method === 'POST') {
+        return sendJson(res, 200, addExamMistake(db, await readBody(req)))
+      }
       return sendJson(res, 404, { ok: false, error: `未知接口 ${req.method} ${route}` })
+    }
+
+    // ── M3.3 独立打印窗口（与生产路由同构）──────────────────────────
+    const printMatch = rest.match(/^exam\/(.+)\/print$/)
+    if (printMatch) {
+      const examId = decodeURIComponent(printMatch[1])
+      const got = examForPrint(db, examId)
+      const template = await readFile(join(ROOT, 'web', 'exam-print.html'), 'utf8')
+      if (got.ok === false) {
+        res.statusCode = 404
+        res.setHeader('content-type', 'text/html; charset=utf-8')
+        res.end(`<!DOCTYPE html><meta charset="utf-8"><title>卷子不存在</title>
+<body style="font-family:system-ui;padding:48px"><h1 style="font-size:18px">卷子不存在</h1>
+<p style="color:#666">${String(got.reason ?? examId).replace(/</g, '&lt;')}</p></body>`)
+        return
+      }
+      const payload = JSON.stringify(got).replace(/</g, '\\u003c')
+      const html = template
+        .split('__EXAM_DATA__').join(payload)
+        .split('__EXAM_TITLE__').join(String(got.exam.title).replace(/</g, '&lt;'))
+        .split('__EXAM_HINT__').join(`共 ${got.questions.length} 题`)
+        .split('__ASSET_PREFIX__').join('/selfstudy/assets')
+        .split('__API_PREFIX__').join('/selfstudy/api')
+      res.statusCode = 200
+      res.setHeader('content-type', 'text/html; charset=utf-8')
+      res.setHeader('cache-control', 'no-store')
+      res.end(html)
+      return
     }
 
     if (rest === '' || rest === 'index.html') {
@@ -329,6 +519,15 @@ const server = createServer(async (req, res) => {
       const rel = rest.slice('vault'.length).replace(/^\/+/, '')
       if (!rel) { res.statusCode = 404; res.end(); return }
       return sendFile(res, VAULT_ROOT, rel)
+    }
+    if (rest === IMAGE_URL_PREFIX || rest.startsWith(`${IMAGE_URL_PREFIX}/`)) {
+      const rel = decodeURIComponent(rest.slice(IMAGE_URL_PREFIX.length).replace(/^\/+/, ''))
+      if (resolveUserImage(DATA_DIR, `${IMAGE_DIR}/${rel}`) === '') {
+        res.statusCode = 404
+        res.end('not found')
+        return
+      }
+      return sendFile(res, join(DATA_DIR, IMAGE_DIR), rel)
     }
     return sendFile(res, join(ROOT, 'web'), rest)
   } catch (error) {

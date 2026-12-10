@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>__EXAM_TITLE__ · 打印</title>
+<!-- 独立窗口：不加载 desk 的样式与脚本，也不进 DSH 侧栏。
+     KaTeX/mhchem 走本地 assets（离线可用），绝不引用 CDN。 -->
+<link rel="stylesheet" href="__ASSET_PREFIX__/katex/katex.min.css" />
+<style>
+  :root { --ink: #111; --muted: #666; --rule: #999; --hair: #d8d8d8; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #f2f3f5; color: var(--ink); }
+  body {
+    font-family: "Songti SC", "SimSun", "Source Han Serif SC", serif;
+    font-size: 10.5pt; line-height: 1.75;
+  }
+
+  /* ── 屏幕上的工具条：只在屏幕上出现，打印时整块消失 ── */
+  .bar {
+    position: sticky; top: 0; z-index: 9;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 10px 16px; background: #fff; border-bottom: 1px solid var(--hair);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 13px;
+  }
+  .bar strong { font-weight: 600; }
+  .bar .grow { flex: 1 1 auto; }
+  .bar button {
+    font: inherit; padding: 6px 12px; border-radius: 6px; cursor: pointer;
+    border: 1px solid #c8ccd4; background: #fff; color: #222;
+  }
+  .bar button.primary { background: #147a5b; border-color: #147a5b; color: #fff; }
+  .bar .hint { color: var(--muted); font-size: 12px; }
+
+  /* ── 纸张 ── */
+  .sheet {
+    width: 210mm; min-height: 297mm; margin: 16px auto; padding: 16mm 18mm;
+    background: #fff; box-shadow: 0 2px 12px rgba(0, 0, 0, .14);
+  }
+
+  h1 { font-family: "Heiti SC", "SimHei", sans-serif; font-size: 17pt; text-align: center;
+       margin: 0 0 4pt; letter-spacing: .5pt; }
+  .meta { text-align: center; color: var(--muted); font-size: 9.5pt; margin-bottom: 2pt; }
+  .basis { text-align: center; color: var(--muted); font-size: 8.5pt; margin-bottom: 12pt; }
+  .ident { display: flex; gap: 18pt; justify-content: center; color: var(--muted);
+           font-size: 9.5pt; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair);
+           padding: 5pt 0; margin-bottom: 14pt; }
+
+  h2 { font-family: "Heiti SC", "SimHei", sans-serif; font-size: 12pt; margin: 16pt 0 8pt;
+       padding-bottom: 3pt; border-bottom: 1px solid var(--rule); }
+  h2 .count { font-weight: 400; color: var(--muted); font-size: 9.5pt; }
+
+  /* 一道题是一个不可分割的块：打印分页不会把题干和留白切开。 */
+  .q { break-inside: avoid; page-break-inside: avoid; margin-bottom: 10pt; }
+  .q .stem { display: flex; gap: 6pt; }
+  .q .no { flex: 0 0 auto; font-weight: 600; }
+  .q .text { flex: 1 1 auto; }
+  .q .tag { flex: 0 0 auto; color: #9aa0a6; font-size: 8pt; }
+  .lines { margin: 4pt 0 0 22pt; }
+  .lines i { display: block; border-bottom: 1px solid var(--hair); height: 20pt; }
+
+  /* ── 答案页 ── */
+  .answers { break-before: page; page-break-before: always; }
+  .a { break-inside: avoid; page-break-inside: avoid; margin-bottom: 9pt; }
+  .a .head { display: flex; align-items: baseline; gap: 8pt; }
+  .a .head .no { font-weight: 600; }
+  .a .head .where { color: var(--muted); font-size: 8.5pt; }
+  .a .head .mark { margin-left: auto; }
+  .a .body { margin: 2pt 0 0 22pt; }
+  .mark {
+    font-family: system-ui, sans-serif; font-size: 11px; padding: 2px 8px; cursor: pointer;
+    border: 1px solid #c8ccd4; border-radius: 5px; background: #fff; color: #333;
+  }
+  .mark:hover { border-color: #147a5b; color: #147a5b; }
+  .mark.done { border-color: #147a5b; background: #eaf6f1; color: #0d5a43; }
+  .mark[disabled] { opacity: .55; cursor: default; }
+
+  .foot { margin-top: 14pt; padding-top: 6pt; border-top: 1px solid var(--hair);
+          color: var(--muted); font-size: 8.5pt; text-align: center; }
+  .empty { color: var(--muted); text-align: center; padding: 40pt 0; }
+  .err { color: #b3261e; text-align: center; padding: 40pt 0; }
+
+  /* 题干里的图（SmilesDrawer 画出来的 SVG）不要被压扁 */
+  .q svg, .a svg { max-width: 100%; height: auto; vertical-align: middle; }
+  .katex { font-size: 1.02em; }
+
+  @page { size: A4; margin: 16mm 18mm; }
+  @media print {
+    html, body { background: #fff; }
+    .bar { display: none !important; }
+    .sheet { width: auto; min-height: 0; margin: 0; padding: 0; box-shadow: none; }
+    .mark { display: none !important; }
+    a { color: inherit; text-decoration: none; }
+    /* 让浏览器把背景/边框都印出来，标题下的分隔线不会消失 */
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+<div class="bar">
+  <strong>__EXAM_TITLE__</strong>
+  <span class="hint" id="barHint">__EXAM_HINT__</span>
+  <span class="grow"></span>
+  <button class="primary" id="btnPrint">打印 / 存为 PDF</button>
+  <button id="btnTex">导出 .tex</button>
+  <button id="btnMd">导出 .md</button>
+</div>
+
+<main class="sheet" id="sheet">
+  <div class="empty" id="loading">正在载入卷面…</div>
+</main>
+
+<script src="__ASSET_PREFIX__/katex/katex.min.js"></script>
+<script src="__ASSET_PREFIX__/katex/mhchem.min.js"></script>
+<script src="__ASSET_PREFIX__/katex/auto-render.min.js"></script>
+<script src="__ASSET_PREFIX__/chem/smiles-drawer.min.js"></script>
+<script>
+/* 卷面数据由服务端注入：这一页不调 desk 的 api()，也不读 localStorage，
+   刷新/直接分享 URL 都能出同样的卷子。 */
+const DATA = __EXAM_DATA__;
+const EXAM_ID = DATA?.exam?.id ?? '';
+
+const el = (tag, cls, text) => {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+
+/* ── 富文本：$..$ / $$..$$ / \ce{} 交给 KaTeX，`SMILES:xxx` 交给 SmilesDrawer ── */
+const SMILES_RE = /(?:^|\s)SMILES[:：]\s*([A-Za-z0-9@+\-\[\]()=#$\\\/%.]+)/g;
+
+function drawSmiles(smiles, host) {
+  if (typeof SmilesDrawer === 'undefined') return false;
+  try {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', '220');
+    svg.setAttribute('height', '140');
+    host.appendChild(svg);
+    // 第 4 个参数必须是 null（权重），传对象会让 SvgDrawer 在内部按权重取色时崩。
+    const drawer = new SmilesDrawer.SvgDrawer({ width: 220, height: 140, bondThickness: 1.1, padding: 8 }, null);
+    drawer.draw(smiles, svg, 'light', false);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function renderRich(host, text) {
+  const source = String(text ?? '');
+  const parts = [];
+  let last = 0;
+  SMILES_RE.lastIndex = 0;
+  let m;
+  while ((m = SMILES_RE.exec(source)) !== null) {
+    parts.push({ kind: 'text', value: source.slice(last, m.index) });
+    parts.push({ kind: 'smiles', value: m[1] });
+    last = m.index + m[0].length;
+  }
+  parts.push({ kind: 'text', value: source.slice(last) });
+
+  for (const part of parts) {
+    if (part.kind === 'smiles') {
+      const box = el('span', 'chem');
+      if (drawSmiles(part.value, box)) host.appendChild(box);
+      else host.appendChild(el('code', '', part.value));
+      continue;
+    }
+    const chunk = el('span');
+    chunk.textContent = part.value;
+    host.appendChild(chunk);
+  }
+
+  if (typeof renderMathInElement === 'function') {
+    try {
+      renderMathInElement(host, {
+        delimiters: [
+          { left: '$$', right: '$$', display: true },
+          { left: '$', right: '$', display: false },
+          { left: '\\(', right: '\\)', display: false },
+          { left: '\\[', right: '\\]', display: true },
+        ],
+        throwOnError: false,
+        // \ce{} 不在数学定界符里时也要渲染：把裸 \ce 当行内公式兜一层。
+        preProcess: (tex) => tex,
+        macros: { '\\ce': '\\mathrm{#1}' },
+      });
+    } catch { /* KaTeX 不可用时正文照常可读 */ }
+  }
+}
+
+/* 裸 \ce{...} 单独成段时 KaTeX 的 delimiters 抓不到，包一层 $..$ 再渲染。 */
+function wrapBareCe(root) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const hits = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (!/\\ce\{/.test(node.nodeValue)) continue;
+    if (node.parentElement?.closest('.katex')) continue;
+    hits.push(node);
+  }
+  for (const node of hits) {
+    const text = node.nodeValue;
+    if (!/\\ce\{/.test(text)) continue;
+    const span = el('span');
+    span.textContent = `$${text}$`;
+    node.replaceWith(span);
+    if (typeof renderMathInElement === 'function') {
+      try {
+        renderMathInElement(span, {
+          delimiters: [{ left: '$', right: '$', display: false }],
+          throwOnError: false,
+        });
+      } catch { /* 保留原文 */ }
+    }
+  }
+}
+
+/* ── 留白行数：名词解释 3 行、简答 4 行、计算 6 行 ── */
+const BLANK_LINES = { '名词解释': 3, '简答': 4, '计算': 6 };
+
+function renderPaper() {
+  const sheet = document.getElementById('sheet');
+  sheet.textContent = '';
+  const exam = DATA?.exam ?? {};
+  const questions = Array.isArray(DATA?.questions) ? DATA.questions : [];
+  if (questions.length === 0) {
+    sheet.appendChild(el('div', 'err', '这份卷子没有可打印的题目'));
+    return;
+  }
+
+  sheet.appendChild(el('h1', '', exam.title || '模拟卷'));
+  sheet.appendChild(el('div', 'meta',
+    `共 ${questions.length} 题　满分 100 分　建议用时 ${Math.max(60, questions.length * 4)} 分钟`));
+  const phaseLabel = exam.phase === 'final' ? '期末' : exam.phase === 'midterm' ? '期中' : '阶段';
+  sheet.appendChild(el('div', 'basis', `${phaseLabel}模拟 · 命题依据：考纲权重 ×（1 + 错题系数）`));
+  const ident = el('div', 'ident');
+  ident.append(el('span', '', '姓名 ____________'), el('span', '', '学号 ____________'),
+    el('span', '', '得分 ____________'));
+  sheet.appendChild(ident);
+
+  let currentType = '';
+  let typeCount = 0;
+  const typeTotal = {};
+  for (const q of questions) typeTotal[q.type] = (typeTotal[q.type] ?? 0) + 1;
+
+  for (const q of questions) {
+    if (q.type !== currentType) {
+      currentType = q.type;
+      typeCount = 0;
+      const h = el('h2');
+      h.append(document.createTextNode(currentType));
+      h.append(el('span', 'count', `（共 ${typeTotal[currentType] ?? 0} 题）`));
+      sheet.appendChild(h);
+    }
+    typeCount += 1;
+
+    const block = el('div', 'q');
+    const stem = el('div', 'stem');
+    stem.append(el('span', 'no', `${q.no}.`));
+    const text = el('div', 'text');
+    renderRich(text, q.stem);
+    stem.append(text);
+    stem.append(el('span', 'tag', q.chapter || ''));
+    block.appendChild(stem);
+
+    const lines = el('div', 'lines');
+    for (let i = 0; i < (BLANK_LINES[currentType] ?? 4); i += 1) lines.appendChild(el('i'));
+    block.appendChild(lines);
+    sheet.appendChild(block);
+  }
+
+  const foot = el('div', 'foot', `${exam.title} · 共 ${questions.length} 题 · 第 1 页起`);
+  sheet.appendChild(foot);
+}
+
+function renderAnswers() {
+  const sheet = document.getElementById('sheet');
+  const questions = Array.isArray(DATA?.questions) ? DATA.questions : [];
+  const wrap = el('div', 'answers');
+  wrap.appendChild(el('h1', '', '答案与解析'));
+  wrap.appendChild(el('div', 'meta', `共 ${questions.length} 题　错哪题点右侧「记入错题」`));
+  wrap.appendChild(el('div', 'basis', '点「记入错题」只写错题本，不改这份卷子'));
+
+  for (const q of questions) {
+    const block = el('div', 'a');
+    const head = el('div', 'head');
+    head.append(el('span', 'no', `${q.no}.`));
+    head.append(el('span', 'where', `${q.type}${q.chapter ? ` · ${q.chapter}` : ''}`));
+    const mark = el('button', 'mark', '记入错题');
+    mark.dataset.no = String(q.no);
+    head.append(mark);
+    block.appendChild(head);
+
+    const body = el('div', 'body');
+    renderRich(body, q.answer || '（这份卷子没有存答案）');
+    block.appendChild(body);
+    wrap.appendChild(block);
+  }
+
+  wrap.appendChild(el('div', 'foot', `${DATA?.exam?.title ?? ''} · 答案页`));
+  sheet.appendChild(wrap);
+  wrapBareCe(sheet);
+}
+
+/* ── 记入错题 ── */
+async function markWrong(button) {
+  const no = Number(button.dataset.no);
+  button.disabled = true;
+  button.textContent = '写入中…';
+  try {
+    const res = await fetch(`__API_PREFIX__/exam/mistake`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ examId: EXAM_ID, no }),
+    });
+    const data = await res.json();
+    if (data?.ok === false) throw new Error(data.reason ?? data.error ?? '写入失败');
+    button.classList.add('done');
+    button.textContent = '已记入错题';
+    const hint = document.getElementById('barHint');
+    if (hint) hint.textContent = `第 ${no} 题已记入错题本`;
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = '记入错题';
+    const hint = document.getElementById('barHint');
+    if (hint) hint.textContent = `写入失败：${error.message}`;
+  }
+}
+
+/* ── 导出 ── */
+function exportAs(format) {
+  const which = document.getElementById('sheet').querySelector('.answers') ? 'answer' : 'paper';
+  const url = `__API_PREFIX__/exam/export?id=${encodeURIComponent(EXAM_ID)}&format=${format}&which=${which}`;
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+/* ── 启动 ── */
+(function boot() {
+  const loading = document.getElementById('loading');
+  if (loading) loading.remove();
+  renderPaper();
+  renderAnswers();
+  wrapBareCe(document.getElementById('sheet'));
+
+  document.getElementById('btnPrint')?.addEventListener('click', () => window.print());
+  document.getElementById('btnTex')?.addEventListener('click', () => exportAs('tex'));
+  document.getElementById('btnMd')?.addEventListener('click', () => exportAs('md'));
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest?.('.mark');
+    if (button && !button.disabled) markWrong(button);
+  });
+
+  // 屏幕上一句提示，说明这一页是独立窗口、可以直接 Ctrl+P。
+  const hint = document.getElementById('barHint');
+  if (hint && !hint.textContent.trim()) hint.textContent = 'Ctrl+P 可直接打印或存为 PDF';
+})();
+</script>
+</body>
+</html>

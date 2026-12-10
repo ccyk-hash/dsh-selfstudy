@@ -44,6 +44,9 @@
         }
       }
       * { box-sizing: border-box; }
+      /* 页面里大量用 `hidden` 开关面板，而 `.field`/`.banner` 等都带 display，
+         单条规则容易漏；这里统一兜住，避免「写了 hidden 却还显示」。 */
+      [hidden] { display: none !important; }
       html, body { height: 100%; }
       body {
         margin: 0;
@@ -71,6 +74,14 @@
       @media (prefers-color-scheme: dark) { button.primary { color: #10231d; } }
       button.primary:hover:not(:disabled) { filter: brightness(1.06); color: #fff; }
       @media (prefers-color-scheme: dark) { button.primary:hover:not(:disabled) { color: #10231d; } }
+      button.mini {
+        padding: 3px 8px;
+        font-size: 11.5px;
+        border-radius: 6px;
+        white-space: nowrap;
+      }
+      button.mini.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
+      button.mini.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
       select, input[type="search"] {
         border: 1px solid var(--line);
         background: var(--card);
@@ -185,6 +196,27 @@
       .pill.rejected { background: var(--danger-soft); color: var(--danger); }
       .pager { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
 
+      /* ── 出卷（M3.3）────────────────────────────────────────── */
+      .bp-row { padding: 8px 0; border-bottom: 1px solid var(--line); }
+      .bp-row:last-child { border-bottom: none; }
+      .bp-head { display: flex; gap: 10px; align-items: baseline; }
+      .bp-name { flex: 1; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .bp-count { font-size: 12px; font-weight: 600; color: var(--ok); white-space: nowrap; }
+      .bp-meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+      .bp-warn { font-size: 11.5px; color: var(--warn); margin-top: 2px; }
+
+      .ex-row {
+        display: flex; gap: 10px; align-items: center;
+        padding: 9px 0; border-bottom: 1px solid var(--line);
+      }
+      .ex-row:last-child { border-bottom: none; }
+      .ex-main { flex: 1; min-width: 0; }
+      .ex-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .ex-meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+      .ex-btns { display: flex; gap: 6px; flex: 0 0 auto; }
+      .ex-btns button { font-size: 12px; padding: 4px 9px; }
+      button.danger { color: var(--danger); border-color: var(--danger-soft); }
+
       /* ── overlay flow ────────────────────────────────────────── */
       .overlay {
         position: fixed;
@@ -274,6 +306,18 @@
       .toast.show { opacity: 1; }
       .toast.err { background: var(--danger); color: #fff; }
 
+      .banner {
+        margin: 14px 0 0;
+        padding: 10px 14px;
+        border: 1px solid var(--accent);
+        border-left-width: 4px;
+        border-radius: 10px;
+        background: var(--accent-soft);
+        font-size: 12.5px;
+        line-height: 1.7;
+      }
+      .banner b { font-weight: 700; }
+
       details.selfcheck { margin-top: 24px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
       details.selfcheck summary { cursor: pointer; color: var(--muted); font-size: 12px; }
       .selfcheck .row { display: grid; grid-template-columns: 120px 1fr; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
@@ -317,6 +361,12 @@
       .reader h3 { font-size: 14px; margin: 16px 0 6px; }
       .reader p { margin: 8px 0; }
       .reader img { max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
+      figure.shot { margin: 10px 0; }
+      figure.shot img {
+        max-width: 100%; border: 1px solid var(--line); border-radius: 8px;
+        background: #fff; cursor: zoom-in;
+      }
+      figure.shot figcaption { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
       .reader table { margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; }
       .reader blockquote { margin: 10px 0; padding: 6px 12px; border-left: 3px solid var(--line); color: var(--muted); }
       .reader .anchor { display: block; font: 11px/1.6 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); opacity: 0.7; }
@@ -327,10 +377,16 @@
       .drop.hot { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
       .field { display: grid; gap: 4px; }
       .field > span { font-size: 12px; color: var(--muted); }
-      .field input, .field select {
+      .field input, .field select, .field textarea {
         padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px;
         background: var(--bg); color: inherit; font-size: 13px;
+        font-family: inherit; resize: vertical;
       }
+      .field textarea { line-height: 1.65; }
+      .field .inline { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+      .modal .row2 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 10px; margin-top: 10px; }
+      .modal .field + .field { margin-top: 10px; }
+      @media (max-width: 640px) { .modal .row2 { grid-template-columns: 1fr; } }
       .formgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
       .formgrid .wide { grid-column: 1 / -1; }
 
@@ -382,6 +438,29 @@
       .pill.ai-ok { background: var(--ok-soft); color: var(--ok); }
       .pill.ai-off { background: var(--warn-soft); color: var(--warn); }
 
+      /* ── 错题本（M3.2） ─────────────────────────────────── */
+      .mrow { padding: 11px 2px; border-bottom: 1px solid var(--line); }
+      .mrow:last-child { border-bottom: none; }
+      .mrow .top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+      .mrow .stem { flex: 1 1 260px; font-size: 13px; font-weight: 560; word-break: break-word; }
+      .mrow .meta { font-size: 11px; color: var(--muted); }
+      .mrow .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
+      .mrow .acts button { padding: 3px 9px; font-size: 11px; }
+      .mrow .note {
+        margin: 8px 0 0; padding: 9px 11px; border-left: 3px solid var(--accent);
+        background: rgba(127, 127, 127, .08); border-radius: 0 8px 8px 0;
+        font-size: 12.5px; line-height: 1.6;
+      }
+      .mrow .note:empty { display: none; }
+      .errbar { display: grid; grid-template-columns: 88px 1fr 34px; gap: 8px; align-items: center; margin: 5px 0; font-size: 12px; }
+      .errbar .track { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+      .errbar .fill { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
+      .errbar .n { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+      .alertline {
+        margin: 0 0 10px; padding: 8px 11px; border-radius: 8px;
+        background: var(--warn-soft); color: var(--warn); font-size: 12.5px;
+      }
+
       /* ── 自学树（M2.3） ─────────────────────────────────── */
       .treetot { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--muted); margin: 0 0 8px; }
       .treetot b { color: var(--fg); font-weight: 650; }
@@ -432,6 +511,7 @@
         <option value="final">期末</option>
       </select>
       <span class="spacer"></span>
+      <button id="archiveBtn" class="mini" title="结课归档：本科不再出现在学科下拉里，卡片与复习记录都保留">结课归档</button>
       <span class="chip" id="streakChip" title="连续复习天数">连续 0 天</span>
     </header>
 
@@ -443,6 +523,8 @@
       <button role="tab" data-tab="docs" aria-selected="false">资料</button>
       <button role="tab" data-tab="syllabus" aria-selected="false">考纲</button>
       <button role="tab" data-tab="study" aria-selected="false">自学</button>
+      <button role="tab" data-tab="mistakes" aria-selected="false">错题<span class="count" id="tabMistakeCount">0</span></button>
+      <button role="tab" data-tab="exam" aria-selected="false">出卷</button>
     </nav>
 
     <main>
@@ -453,8 +535,22 @@
           <button class="primary" id="goAudit">开始审核</button>
           <button class="primary" id="goReview">开始复习</button>
         </div>
+        <p class="banner" id="phaseBanner" hidden></p>
         <h2>说明</h2>
         <p class="note" id="todayNote"></p>
+
+        <h2>维护</h2>
+        <div class="toolbar">
+          <button id="backupNow">立即备份</button>
+          <button id="refreshBackups">刷新备份列表</button>
+          <span class="note" id="backupInfo">—</span>
+        </div>
+        <div class="tablewrap" id="backupWrap" hidden>
+          <table>
+            <thead><tr><th style="width: 140px">日期</th><th>文件</th><th style="width: 110px">大小</th></tr></thead>
+            <tbody id="backupRows"></tbody>
+          </table>
+        </div>
       </section>
 
       <!-- 审核 -->
@@ -500,6 +596,7 @@
             <option value="rejected">已拒绝</option>
           </select>
           <button id="cardSearchBtn">筛选</button>
+          <button class="primary" id="cardNewBtn">新建卡片</button>
           <span class="spacer"></span>
           <span class="note" id="cardCount"></span>
         </div>
@@ -509,6 +606,7 @@
               <tr>
                 <th style="width: 32%">正面</th><th>背面</th>
                 <th style="width: 80px">审核</th><th style="width: 64px">S</th>
+                <th style="width: 108px">操作</th>
               </tr>
             </thead>
             <tbody id="cardRows"></tbody>
@@ -743,6 +841,156 @@
         </div>
       </section>
 
+      <!-- 错题本（M3.2）：分科记录 → AI 解析 → 一键转卡 -->
+      <section id="panel-mistakes" hidden>
+        <div class="split">
+          <div>
+            <div class="pane">
+              <header>
+                记一道错题
+                <span class="spacer" style="flex: 1"></span>
+                <span class="note" id="mkHint"></span>
+              </header>
+              <div class="body">
+                <label class="field">
+                  <span>题干</span>
+                  <textarea id="mkStem" rows="4" placeholder="题目原文，或你自己的复述…"></textarea>
+                </label>
+                <div class="formgrid" style="margin-top: 10px">
+                  <label class="field">
+                    <span>我的答案</span>
+                    <input id="mkWrong" placeholder="当时写的 / 选的" />
+                  </label>
+                  <label class="field">
+                    <span>正确答案</span>
+                    <input id="mkCorrect" placeholder="订正后的" />
+                  </label>
+                  <label class="field">
+                    <span>错因</span>
+                    <select id="mkErrType"></select>
+                  </label>
+                  <label class="field">
+                    <span>章节</span>
+                    <input id="mkChap" placeholder="如 第9章_糖类和糖生物学" />
+                  </label>
+                </div>
+                <div class="toolbar" style="margin: 10px 0 0">
+                  <button class="primary" id="mkAdd">记下来</button>
+                  <button id="mkReset">清空</button>
+                  <span class="spacer" style="flex: 1"></span>
+                  <span class="note" id="mkEditNote" hidden>正在改一条已有错题</span>
+                  <button id="mkCancelEdit" hidden>取消编辑</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="pane" style="margin-top: 14px">
+              <header>
+                错因分布
+                <span class="spacer" style="flex: 1"></span>
+                <span class="note" id="mkTotal"></span>
+              </header>
+              <div class="body">
+                <div id="mkErrBars"></div>
+                <div class="empty" id="mkNoStat">还没有错题</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pane">
+            <header>
+              错题列表
+              <span class="spacer" style="flex: 1"></span>
+              <span class="note" id="mkAlertNote"></span>
+            </header>
+            <div class="body">
+              <div class="toolbar" style="margin-bottom: 10px">
+                <input type="search" id="mkSearch" placeholder="搜题干/答案…" style="min-width: 180px" />
+                <select id="mkFilterChap"><option value="">全部章节</option></select>
+                <select id="mkFilterErr"><option value="">全部错因</option></select>
+                <button id="mkSearchBtn">筛选</button>
+              </div>
+              <div id="mkList"></div>
+              <div class="empty" id="mkEmpty">还没有错题：左边记一道，或先在复习里发现漏洞</div>
+              <div class="pager">
+                <button id="mkPrev">上一页</button>
+                <span class="note" id="mkPageInfo"></span>
+                <button id="mkNext">下一页</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 出卷（M3.3） -->
+      <section id="panel-exam" hidden>
+        <div class="split">
+          <div>
+            <div class="pane">
+              <header>
+                出卷参数
+                <span class="spacer" style="flex: 1"></span>
+                <span class="note" id="exHint"></span>
+              </header>
+              <div class="body">
+                <div class="formgrid">
+                  <label class="field">
+                    <span>阶段</span>
+                    <select id="exPhase">
+                      <option value="midterm">期中</option>
+                      <option value="final">期末</option>
+                      <option value="normal">平时</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>题量</span>
+                    <input id="exTotal" type="number" min="1" max="200" value="20" />
+                  </label>
+                  <label class="field">
+                    <span>关联样卷</span>
+                    <select id="exSample"><option value="">不关联（按蓝图微调）</option></select>
+                  </label>
+                  <label class="field">
+                    <span>卷子标题</span>
+                    <input id="exTitle" placeholder="留空自动命名" />
+                  </label>
+                </div>
+                <div class="toolbar" style="margin: 10px 0 0">
+                  <button id="exBlueprint">预览蓝图</button>
+                  <button class="primary" id="exCreate">出卷并打印</button>
+                  <span class="spacer" style="flex: 1"></span>
+                  <span class="note">蓝图 = 考纲权重 ×（1 + 错题系数）</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="pane" style="margin-top: 14px">
+              <header>
+                蓝图
+                <span class="spacer" style="flex: 1"></span>
+                <span class="note" id="exBpNote"></span>
+              </header>
+              <div class="body">
+                <div id="exBpList"></div>
+                <div class="empty" id="exBpEmpty">点「预览蓝图」看这份卷子怎么配题</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pane">
+            <header>
+              已出的卷子
+              <span class="spacer" style="flex: 1"></span>
+              <button id="exRefresh">刷新</button>
+            </header>
+            <div class="body">
+              <div id="exList"></div>
+              <div class="empty" id="exEmpty">这个学科还没有出过卷子</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
     </main>
 
     <!-- 全屏流 -->
@@ -787,6 +1035,53 @@
         <div class="foot">
           <button id="cmCancel">取消</button>
           <button class="primary" id="cmOk">按所选方式导入</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 卡片编辑器（题库双向写） -->
+    <div class="modal" id="cardModal" hidden role="dialog" aria-modal="true" aria-labelledby="ceTitle">
+      <div class="sheet">
+        <h3 id="ceTitle">新建卡片</h3>
+        <p class="note" id="ceSub">正面写问题，背面写答案。公式用 $…$，结构式用 SMILES 代码块。</p>
+        <label class="field">
+          <span>正面</span>
+          <textarea id="ceFront" rows="4" placeholder="问题 / 术语 / 反应条件…"></textarea>
+        </label>
+        <label class="field">
+          <span>背面</span>
+          <textarea id="ceBack" rows="5" placeholder="答案 / 机理 / 注意事项…"></textarea>
+        </label>
+        <div class="row2">
+          <label class="field">
+            <span>章节</span>
+            <input id="ceChap" placeholder="如 第9章_糖类和糖生物学" />
+          </label>
+          <label class="field">
+            <span>类型</span>
+            <select id="ceKind">
+              <option value="qa">问答</option>
+              <option value="cloze">填空</option>
+              <option value="mech">机理</option>
+              <option value="struct">结构</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>难度</span>
+            <select id="ceDiff">
+              <option value="1">易</option>
+              <option value="2" selected>中</option>
+              <option value="3">难</option>
+            </select>
+          </label>
+        </div>
+        <label class="field" id="ceAuditRow" hidden>
+          <span>审核态</span>
+          <label class="inline"><input type="checkbox" id="ceResetAudit" checked /> 内容已改，退回待审核</label>
+        </label>
+        <div class="foot">
+          <button id="ceCancel">取消</button>
+          <button class="primary" id="ceSave">保存</button>
         </div>
       </div>
     </div>
@@ -877,17 +1172,35 @@
       }
 
       /** Split a card body into text runs and ```smiles fenced blocks. */
+      /**
+       * Split a lesson/card body into text / SMILES / image segments.
+       *
+       * 贴图走 Markdown 图片语法（`![](user_images/<subject>/<file>.png)`），
+       * 与 `renderMarkdown` 保持同一套约定，这样同一段正文在讲义页和阅读页里
+       * 显示一致。SMILES 代码块优先匹配，避免把围栏里的 `![]()` 当图片。
+       */
       function splitSmiles(text) {
+        const source = String(text ?? '')
         const parts = []
         const fence = /```smiles\s*\n([\s\S]*?)```/gi
         let last = 0
-        for (const m of String(text ?? '').matchAll(fence)) {
-          if (m.index > last) parts.push({ type: 'text', value: text.slice(last, m.index) })
+        const pushText = (chunk, base) => {
+          const img = /!\[([^\]]*)\]\(([^)\s]+)\)/g
+          let tail = 0
+          for (const m of chunk.matchAll(img)) {
+            if (m.index > tail) parts.push({ type: 'text', value: chunk.slice(tail, m.index) })
+            parts.push({ type: 'image', alt: m[1], src: m[2], at: base + m.index })
+            tail = m.index + m[0].length
+          }
+          if (tail < chunk.length) parts.push({ type: 'text', value: chunk.slice(tail) })
+        }
+        for (const m of source.matchAll(fence)) {
+          if (m.index > last) pushText(source.slice(last, m.index), last)
           parts.push({ type: 'smiles', value: m[1].trim() })
           last = m.index + m[0].length
         }
-        if (last < String(text ?? '').length) parts.push({ type: 'text', value: String(text).slice(last) })
-        return parts.length ? parts : [{ type: 'text', value: String(text ?? '') }]
+        if (last < source.length) pushText(source.slice(last), last)
+        return parts.length ? parts : [{ type: 'text', value: source }]
       }
 
       /**
@@ -906,6 +1219,17 @@
             box.className = 'smiles'
             host.appendChild(box)
             drawSmiles(part.value, box)
+            continue
+          }
+          if (part.type === 'image') {
+            const fig = document.createElement('figure')
+            fig.className = 'shot'
+            const img = document.createElement('img')
+            img.src = imageUrl(part.src)
+            img.alt = part.alt || '贴图'
+            img.loading = 'lazy'
+            fig.appendChild(img)
+            host.appendChild(fig)
             continue
           }
           const block = document.createElement('div')
@@ -931,6 +1255,12 @@
 
       /* ── formatting ────────────────────────────────────────── */
       const pct = (v) => (v === null || v === undefined ? '—' : `${Math.round(v * 100)}%`)
+      const humanBytes = (n) => {
+        const v = Number(n) || 0
+        if (v < 1024) return `${v} B`
+        if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`
+        return `${(v / 1024 / 1024).toFixed(1)} MB`
+      }
       function dueText(due) {
         const days = (Number(due) - Date.now() / 1000) / 86400
         if (days <= 0) return '现在'
@@ -959,6 +1289,7 @@
         $('phaseSel').value = state.phase
         $('streakChip').textContent = `连续 ${data.streak} 天`
         $('streakChip').className = `chip${data.streak > 0 ? '' : ' warn'}`
+        $('archiveBtn').disabled = !state.subjectId
       }
 
       async function loadDashboard() {
@@ -996,6 +1327,33 @@
         $('goReview').disabled = dash.due === 0
         $('startAudit').disabled = dash.pending === 0
         $('startReview').disabled = dash.due === 0
+
+        // 阶段策略横幅：冲刺阶段（final）用 0.95 保持率，队列按考纲权重排序/过滤。
+        const banner = $('phaseBanner')
+        const parts = []
+        if (dash.retention != null && dash.phase !== 'normal') {
+          parts.push(`阶段 <b>${esc(dash.phase)}</b>：记忆保持率目标 ${pct(dash.retention)}（normal 为 ${pct(0.9)}）`)
+        }
+        // `phaseNotice` 已经覆盖「没录权重 → 退化全量」这类说明，这里不再重复拼一遍。
+        if (dash.weighted) {
+          parts.push(`考纲权重已生效（${dash.weightRows} 条），仅复习 weight&gt;0 的单元，权重高的先到期`)
+        }
+        if (dash.phaseNotice) parts.push(esc(dash.phaseNotice))
+        banner.hidden = parts.length === 0
+        banner.innerHTML = parts.join('　·　')
+      }
+
+      async function loadBackups() {
+        const data = await api('backups')
+        const rows = data.backups ?? []
+        $('backupInfo').textContent = rows.length === 0
+          ? `备份目录 ${data.dir} 里还没有备份。`
+          : `保留最近 ${data.keep} 份，当前 ${rows.length} 份：${data.dir}`
+        $('backupWrap').hidden = rows.length === 0
+        $('backupRows').innerHTML = rows.map((b) => `
+          <tr><td>${esc(b.stamp.slice(0, 4))}-${esc(b.stamp.slice(4, 6))}-${esc(b.stamp.slice(6, 8))}</td>
+              <td class="mono">${esc(b.name)}</td>
+              <td>${esc(humanBytes(b.bytes))}</td></tr>`).join('')
       }
 
       async function loadPreviews() {
@@ -1014,6 +1372,92 @@
           : '<tr><td colspan="3" class="note">没有到期卡片</td></tr>'
       }
 
+      /* ── 卡片编辑器（题库双向写） ──────────────────────────── */
+
+      /**
+       * `ce.editing` 为 `''` 时是新建，否则是被编辑卡片的 id。
+       * 编辑时正/背面直接覆盖；FSRS 字段（s/d/due…）一律不出现，避免误改记忆状态。
+       */
+      const ce = { editing: '' }
+
+      function openCardEditor(card) {
+        ce.editing = card?.id ?? ''
+        $('ceTitle').textContent = ce.editing ? '编辑卡片' : '新建卡片'
+        $('ceSub').textContent = ce.editing
+          ? `卡片 ${ce.editing}　·　只改文字内容，复习进度（S/D/到期）不受影响。`
+          : '正面写问题，背面写答案。公式用 $…$，结构式用 SMILES 代码块。'
+        $('ceFront').value = card?.front ?? ''
+        $('ceBack').value = card?.back ?? ''
+        $('ceChap').value = card?.chap ?? ''
+        $('ceKind').value = card?.kind && ['qa', 'cloze', 'mech', 'struct'].includes(card.kind) ? card.kind : 'qa'
+        $('ceDiff').value = ['1', '2', '3'].includes(String(card?.difficulty ?? '')) ? String(card.difficulty) : '2'
+        $('ceAuditRow').hidden = !ce.editing
+        $('ceResetAudit').checked = true
+        $('cardModal').hidden = false
+        setTimeout(() => $('ceFront').focus(), 0)
+      }
+
+      function closeCardEditor() {
+        $('cardModal').hidden = true
+        ce.editing = ''
+      }
+
+      async function saveCardEditor() {
+        const front = $('ceFront').value.trim()
+        const back = $('ceBack').value.trim()
+        if (front === '' || back === '') { toast('正面与背面都要填', true); return }
+        const payload = {
+          subjectId: state.subjectId,
+          front, back,
+          chap: $('ceChap').value.trim(),
+          kind: $('ceKind').value,
+          difficulty: $('ceDiff').value,
+        }
+        try {
+          if (ce.editing) {
+            await api('card/update', {
+              method: 'POST',
+              body: { cardId: ce.editing, ...payload, resetAudit: $('ceResetAudit').checked },
+            })
+            // 正面可能被改掉；筛选词若还指着旧文字，这张卡会从眼前消失。
+            if (state.cards.q !== '' && !front.includes(state.cards.q)) {
+              state.cards.q = front
+              $('cardSearch').value = front
+            }
+            toast('已保存修改')
+          } else {
+            await api('card/new', { method: 'POST', body: payload })
+            // 新卡按 id 排在列表末尾，一页 50 张时学生根本看不到自己刚建的那张。
+            // 直接把筛选条件换成这张卡，落点是「我建的东西现在在眼前」。
+            state.cards.q = front
+            state.cards.offset = 0
+            $('cardSearch').value = front
+            toast('已新建卡片，进入待审核（列表已筛到这张）')
+          }
+          closeCardEditor()
+          await loadCardList()
+          await loadDashboard().catch(() => {})
+        } catch (error) { toast(String(error.message ?? error), true) }
+      }
+
+      async function deleteCardRow(cardId) {
+        const ok = window.confirm(`删除卡片 ${cardId}？\n\n复习日志里指向它的记录会一并删除，且不可恢复。`)
+        if (!ok) return
+        try {
+          await api('card/delete', { method: 'POST', body: { cardId } })
+          toast('已删除')
+          await loadCardList()
+          // 删掉的可能正是筛选命中的唯一一张：列表空着而搜索框还留着词，
+          // 会让人以为「整科都没卡了」。空结果时把筛选退回全量。
+          if (state.cards.total === 0 && state.cards.q !== '') {
+            state.cards.q = ''
+            $('cardSearch').value = ''
+            await loadCardList()
+          }
+          await loadDashboard().catch(() => {})
+        } catch (error) { toast(String(error.message ?? error), true) }
+      }
+
       async function loadCardList() {
         if (!state.subjectId) return
         const params = new URLSearchParams({
@@ -1025,6 +1469,7 @@
         if (state.cards.audit) params.set('audit', state.cards.audit)
         const data = await api(`cards?${params}`)
         state.cards.total = data.total
+        state.cardList = data.cards
         $('cardRows').innerHTML = data.cards.length
           ? data.cards.map((c) => `
               <tr>
@@ -1032,8 +1477,12 @@
                 <td>${esc(c.back)}</td>
                 <td><span class="pill ${esc(c.audit)}">${esc(c.audit)}</span></td>
                 <td class="mono">${Number(c.s).toFixed(1)}</td>
+                <td>
+                  <button class="mini" data-card-edit="${esc(c.id)}">编辑</button>
+                  <button class="mini danger" data-card-del="${esc(c.id)}">删除</button>
+                </td>
               </tr>`).join('')
-          : '<tr><td colspan="4" class="note">没有匹配的卡片</td></tr>'
+          : '<tr><td colspan="5" class="note">没有匹配的卡片</td></tr>'
         const from = data.total === 0 ? 0 : state.cards.offset + 1
         const to = Math.min(state.cards.offset + data.cards.length, data.total)
         $('cardCount').textContent = `共 ${data.total} 张`
@@ -1193,6 +1642,19 @@
 
       const vaultUrl = (subjectId, relPath) =>
         `./vault/${encodeURIComponent(subjectId)}/${String(relPath).split('/').map(encodeURIComponent).join('/')}`
+
+      /**
+       * 正文里存的贴图路径是稳定的 `user_images/<subject>/<file>.png`（与 `data/` 同构），
+       * 但 HTTP 上暴露的是 `/selfstudy/user-images/...`，所以渲染时要换前缀。
+       * 其它相对路径原样交给 `resolveRel`，不改变既有讲义图片的行为。
+       */
+      function imageUrl(src) {
+        const s = String(src ?? '')
+        if (/^user_images\//.test(s)) {
+          return `./user-images/${s.slice('user_images/'.length).split('/').map(encodeURIComponent).join('/')}`
+        }
+        return resolveRel(location.pathname, s)
+      }
 
       const state_docs = { resources: [], current: null, units: [] }
       const ROLE_LABEL = { textbook: '教材', slides: '课件', notes: '笔记', exam_sample: '样卷' }
@@ -1366,7 +1828,7 @@
         for (const b of document.querySelectorAll('#tabs button')) {
           b.setAttribute('aria-selected', String(b.dataset.tab === tab))
         }
-        for (const name of ['today', 'audit', 'review', 'cards', 'docs', 'syllabus', 'study']) {
+        for (const name of ['today', 'audit', 'review', 'cards', 'docs', 'syllabus', 'study', 'mistakes', 'exam']) {
           $(`panel-${name}`).hidden = name !== tab
         }
         if (tab === 'audit' || tab === 'review') loadPreviews().catch((e) => toast(e.message, true))
@@ -1374,6 +1836,8 @@
         if (tab === 'docs') loadResources().catch((e) => toast(e.message, true))
         if (tab === 'syllabus') loadSyllabus().catch((e) => toast(e.message, true))
         if (tab === 'study') loadTree().catch((e) => toast(e.message, true))
+        if (tab === 'mistakes') loadMistakes().catch((e) => toast(e.message, true))
+        if (tab === 'exam') loadExams().catch((e) => toast(e.message, true))
       }
 
       /* ── overlay: audit (A/X/E) and review (space/1-4/u) ───── */
@@ -2108,13 +2572,576 @@
       $('lesFeyn').addEventListener('click', () => gradeFeyn())
       $('manAdd').addEventListener('click', () => addManual())
 
+      $('backupNow').addEventListener('click', async () => {
+        try {
+          const out = await api('backup/now', { method: 'POST', body: {} })
+          toast(out.created ? `已备份：${out.file.split(/[\\/]/).pop()}` : '今天已有一份备份，未重复生成')
+          await loadBackups()
+        } catch (error) {
+          toast(String(error.message ?? error), true)
+        }
+      })
+      $('refreshBackups').addEventListener('click', () => {
+        loadBackups().catch((error) => toast(String(error.message ?? error), true))
+      })
+
+      /* ── 错题本（M3.2） ───────────────────────────────────── */
+
+      const mkState = {
+        types: [],
+        threshold: 3,
+        list: [],
+        total: 0,
+        offset: 0,
+        limit: 20,
+        chap: '',
+        errType: '',
+        q: '',
+        editing: '',
+        alerts: [],
+        chaps: [],
+        byErrType: {},
+      }
+
+      function renderErrOptions() {
+        const opts = mkState.types.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join('')
+        $('mkErrType').innerHTML = opts
+        $('mkFilterErr').innerHTML = `<option value="">全部错因</option>${opts}`
+      }
+
+      async function loadMistakeMeta() {
+        if (mkState.types.length > 0) return
+        const res = await api('mistake/types')
+        mkState.types = res.types ?? []
+        mkState.threshold = Number(res.threshold ?? 3)
+        renderErrOptions()
+        $('mkHint').textContent = `同章满 ${mkState.threshold} 题会提醒`
+      }
+
+      async function loadMistakes() {
+        if (!state.subjectId) return
+        await loadMistakeMeta()
+        const qs = new URLSearchParams({
+          subject: state.subjectId,
+          limit: String(mkState.limit),
+          offset: String(mkState.offset),
+        })
+        if (mkState.chap) qs.set('chap', mkState.chap)
+        if (mkState.errType) qs.set('errType', mkState.errType)
+        if (mkState.q) qs.set('q', mkState.q)
+        const res = await api(`mistakes?${qs.toString()}`)
+        mkState.list = res.mistakes ?? []
+        mkState.total = Number(res.total ?? 0)
+        mkState.alerts = res.alerts ?? []
+        mkState.chaps = res.chaps ?? []
+        mkState.byErrType = res.byErrType ?? {}
+        renderMistakes()
+      }
+
+      function renderMistakes() {
+        // 章节下拉：保留当前选择，即使这一页没有它
+        const chapOpts = [`<option value="">全部章节</option>`]
+        for (const c of mkState.chaps) {
+          const label = c.chap === '.' ? '（未分章）' : c.chap
+          chapOpts.push(`<option value="${esc(c.chap)}">${esc(label)} · ${c.count}</option>`)
+        }
+        const chapSel = $('mkFilterChap')
+        chapSel.innerHTML = chapOpts.join('')
+        chapSel.value = mkState.chap
+        if (chapSel.value !== mkState.chap) chapSel.value = ''
+        $('mkFilterErr').value = mkState.errType
+
+        // 同章提醒：这是「该回头看了」的唯一提示，所以放列表最上面
+        const alertHost = $('mkAlertNote')
+        alertHost.textContent = mkState.alerts.length > 0
+          ? mkState.alerts.map((a) => `${a.chap === '.' ? '（未分章）' : a.chap} 已错 ${a.count} 题`).join('；')
+          : ''
+
+        const barHost = $('mkErrBars')
+        const entries = Object.entries(mkState.byErrType)
+        const max = Math.max(1, ...entries.map(([, n]) => Number(n)))
+        barHost.innerHTML = entries.map(([type, n]) => `
+          <div class="errbar">
+            <span>${esc(type)}</span>
+            <span class="track"><span class="fill" style="width:${(Number(n) / max) * 100}%"></span></span>
+            <span class="n">${Number(n)}</span>
+          </div>`).join('')
+        $('mkNoStat').hidden = entries.some(([, n]) => Number(n) > 0)
+        $('mkTotal').textContent = `共 ${mkState.total} 题`
+
+        const host = $('mkList')
+        host.textContent = ''
+        for (const m of mkState.list) {
+          const row = document.createElement('div')
+          row.className = 'mrow'
+
+          const top = document.createElement('div')
+          top.className = 'top'
+          const stem = document.createElement('div')
+          stem.className = 'stem'
+          renderRich(stem, m.stem)
+          top.appendChild(stem)
+
+          const meta = document.createElement('div')
+          meta.className = 'meta'
+          const bits = [m.chap === '.' ? '未分章' : m.chap, m.errType]
+          if (m.cardId) bits.push('已转卡')
+          meta.textContent = bits.join(' · ')
+          top.appendChild(meta)
+          row.appendChild(top)
+
+          if (m.correct || m.wrongAnswer) {
+            const ans = document.createElement('div')
+            ans.className = 'meta'
+            ans.style.marginTop = '4px'
+            ans.textContent = [
+              m.wrongAnswer ? `我写：${m.wrongAnswer}` : '',
+              m.correct ? `正解：${m.correct}` : '',
+            ].filter(Boolean).join('　|　')
+            row.appendChild(ans)
+          }
+
+          const note = document.createElement('div')
+          note.className = 'note'
+          if (m.aiNote) renderRich(note, m.aiNote)
+          row.appendChild(note)
+
+          const acts = document.createElement('div')
+          acts.className = 'acts'
+          acts.innerHTML = `
+            <button data-act="explain">${m.aiNote ? '重新解析' : 'AI 解析'}</button>
+            <button data-act="note">手写解析</button>
+            <button data-act="card">${m.cardId ? '查看卡' : '转成卡片'}</button>
+            <button data-act="edit">改</button>
+            <button data-act="del">删</button>`
+
+          acts.addEventListener('click', async (event) => {
+            const act = event.target?.dataset?.act
+            if (!act) return
+            try {
+              if (act === 'explain') await explainMistakeRow(m.id, note)
+              if (act === 'note') await writeMistakeNote(m)
+              if (act === 'card') await toCard(m)
+              if (act === 'edit') startEditMistake(m)
+              if (act === 'del') await deleteMistakeRow(m)
+            } catch (error) {
+              toast(String(error.message ?? error), true)
+            }
+          })
+          row.appendChild(acts)
+          host.appendChild(row)
+        }
+
+        $('mkEmpty').hidden = mkState.list.length > 0
+        const from = mkState.total === 0 ? 0 : mkState.offset + 1
+        const to = Math.min(mkState.offset + mkState.limit, mkState.total)
+        $('mkPageInfo').textContent = `${from}–${to} / ${mkState.total}`
+        $('mkPrev').disabled = mkState.offset === 0
+        $('mkNext').disabled = mkState.offset + mkState.limit >= mkState.total
+
+        const badge = $('tabMistakeCount')
+        badge.textContent = String(mkState.total)
+        badge.hidden = mkState.total === 0
+      }
+
+      /**
+       * AI 解析一条错题。
+       *
+       * 缓存命中时后端 `cached:true` 且 `model:''`——这时不弹「已完成」，因为
+       * 学生点按钮期待的是「有新内容」；直接把解析贴出来更诚实。
+       */
+      async function explainMistakeRow(mistakeId, noteHost) {
+        noteHost.textContent = '解析中…'
+        noteHost.style.color = 'var(--muted)'
+        try {
+          const res = await api('mistake/explain', { method: 'POST', body: { mistakeId } })
+          noteHost.style.color = ''
+          renderRich(noteHost, res.aiNote)
+          const row = mkState.list.find((m) => m.id === mistakeId)
+          if (row) row.aiNote = res.aiNote
+          if (res.cached) toast('用的是已缓存的解析（未重复请求模型）')
+        } catch (error) {
+          noteHost.style.color = ''
+          noteHost.textContent = ''
+          // 离线不是错误：告诉学生还有手写通道，而不是让他对着一个红字发呆
+          toast(`${error.message}　—　可以点「手写解析」离线补上`, true)
+        }
+      }
+
+      async function writeMistakeNote(m) {
+        const text = window.prompt('手写解析（Markdown；留空等于清掉解析）', m.aiNote ?? '')
+        if (text === null) return
+        await api('mistake/note', { method: 'POST', body: { mistakeId: m.id, aiNote: text } })
+        toast(text.trim() === '' ? '已清掉解析' : '解析已保存')
+        await loadMistakes()
+      }
+
+      async function toCard(m) {
+        const res = await api('mistake/to-card', { method: 'POST', body: { mistakeId: m.id } })
+        if (res.reused) {
+          toast('这条错题早就转过卡了，已定位到那张')
+        } else {
+          toast('已转成卡片，进入待审核')
+        }
+        m.cardId = res.id
+        await loadMistakes()
+        loadDashboard().catch(() => {})
+      }
+
+      function startEditMistake(m) {
+        mkState.editing = m.id
+        $('mkStem').value = m.stem
+        $('mkWrong').value = m.wrongAnswer ?? ''
+        $('mkCorrect').value = m.correct ?? ''
+        $('mkChap').value = m.chap === '.' ? '' : m.chap
+        $('mkErrType').value = m.errType
+        $('mkEditNote').hidden = false
+        $('mkCancelEdit').hidden = false
+        $('mkAdd').textContent = '保存修改'
+        $('mkStem').focus()
+      }
+
+      function resetMistakeForm() {
+        mkState.editing = ''
+        $('mkStem').value = ''
+        $('mkWrong').value = ''
+        $('mkCorrect').value = ''
+        $('mkChap').value = ''
+        $('mkErrType').selectedIndex = 0
+        $('mkEditNote').hidden = true
+        $('mkCancelEdit').hidden = true
+        $('mkAdd').textContent = '记下来'
+      }
+
+      async function saveMistake() {
+        if (!state.subjectId) { toast('先选学科', true); return }
+        const stem = $('mkStem').value.trim()
+        if (stem === '') { toast('题干不能空着', true); $('mkStem').focus(); return }
+        const body = {
+          subjectId: state.subjectId,
+          stem,
+          wrongAnswer: $('mkWrong').value.trim(),
+          correct: $('mkCorrect').value.trim(),
+          errType: $('mkErrType').value,
+          chap: $('mkChap').value.trim(),
+        }
+        if (mkState.editing) {
+          await api('mistake/update', { method: 'POST', body: { mistakeId: mkState.editing, ...body } })
+          toast('已保存修改')
+        } else {
+          await api('mistake/new', { method: 'POST', body })
+          toast('已记下')
+        }
+        resetMistakeForm()
+        mkState.offset = 0
+        await loadMistakes()
+      }
+
+      async function deleteMistakeRow(m) {
+        if (!window.confirm('删掉这条错题？（已转出的卡片会保留）')) return
+        await api('mistake/delete', { method: 'POST', body: { mistakeId: m.id } })
+        toast('已删除')
+        // 删掉最后一页的唯一一条时回退一页，否则会停在空页上
+        if (mkState.list.length === 1 && mkState.offset > 0) mkState.offset -= mkState.limit
+        await loadMistakes()
+      }
+
+      /* ── 错题本接线 ───────────────────────────────────────── */
+      $('mkAdd').addEventListener('click', () => {
+        saveMistake().catch((error) => toast(String(error.message ?? error), true))
+      })
+      $('mkReset').addEventListener('click', () => resetMistakeForm())
+      $('mkCancelEdit').addEventListener('click', () => resetMistakeForm())
+      $('mkSearchBtn').addEventListener('click', () => {
+        mkState.q = $('mkSearch').value.trim()
+        mkState.chap = $('mkFilterChap').value
+        mkState.errType = $('mkFilterErr').value
+        mkState.offset = 0
+        loadMistakes().catch((error) => toast(String(error.message ?? error), true))
+      })
+      $('mkSearch').addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') return
+        event.preventDefault()
+        $('mkSearchBtn').click()
+      })
+      $('mkFilterChap').addEventListener('change', () => $('mkSearchBtn').click())
+      $('mkFilterErr').addEventListener('change', () => $('mkSearchBtn').click())
+      $('mkPrev').addEventListener('click', () => {
+        mkState.offset = Math.max(0, mkState.offset - mkState.limit)
+        loadMistakes().catch((error) => toast(String(error.message ?? error), true))
+      })
+      $('mkNext').addEventListener('click', () => {
+        if (mkState.offset + mkState.limit >= mkState.total) return
+        mkState.offset += mkState.limit
+        loadMistakes().catch((error) => toast(String(error.message ?? error), true))
+      })
+      // Ctrl+Enter 直接存：错题录入是高频动作，鼠标去点按钮太慢
+      $('mkStem').addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+          event.preventDefault()
+          $('mkAdd').click()
+        }
+      })
+
+      /** 允许接收粘贴的输入框：题库编辑器与手动出卡都算。 */
+      const PASTE_TARGETS = ['ceFront', 'ceBack', 'manFront', 'manBack', 'mkStem']
+
+      /**
+       * 从剪贴板取图片 → 存盘 → 在光标处插入 Markdown 图片语法。
+       *
+       * 只处理 `image/*`：文本粘贴必须留给浏览器原生行为，否则用户复制一段
+       * 题目文字会被我们吞掉。图片上限与后端一致（12 MB），超限时提示而不是
+       * 静默失败——学生需要知道为什么图没进去。
+       */
+      async function handlePaste(event) {
+        const target = event.target
+        if (!(target instanceof HTMLElement) || !PASTE_TARGETS.includes(target.id)) return
+        const items = Array.from(event.clipboardData?.items ?? [])
+        const imageItem = items.find((it) => it.kind === 'file' && /^image\//.test(it.type))
+        if (!imageItem) return
+        const file = imageItem.getAsFile()
+        if (!file) return
+        event.preventDefault()
+        if (file.size > 12 * 1024 * 1024) {
+          toast(`图片 ${humanBytes(file.size)} 超过 12 MB 上限，未保存`, true)
+          return
+        }
+        try {
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve(String(reader.result ?? ''))
+            reader.onerror = () => reject(reader.error ?? new Error('读取剪贴板失败'))
+            reader.readAsDataURL(file)
+          })
+          const comma = dataUrl.indexOf(',')
+          const out = await api('image', {
+            method: 'POST',
+            body: {
+              subjectId: state.subjectId,
+              mime: file.type,
+              data: comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl,
+            },
+          })
+          const rel = String(out.relPath ?? '').replace(/\\/g, '/')
+          const md = `![](${rel})`
+          insertAtCaret(target, md)
+          toast(out.deduped ? '这张图已存在，直接插入' : `已保存贴图 ${humanBytes(out.bytes)}`)
+        } catch (error) {
+          toast(String(error.message ?? error), true)
+        }
+      }
+
+      /** 在 textarea/input 的光标处插入文本，并保持焦点与滚动位置。 */
+      function insertAtCaret(el, text) {
+        const start = el.selectionStart ?? el.value.length
+        const end = el.selectionEnd ?? el.value.length
+        const before = el.value.slice(0, start)
+        const after = el.value.slice(end)
+        const pad = before === '' || /\n$/.test(before) ? '' : '\n'
+        el.value = `${before}${pad}${text}\n${after}`
+        const caret = before.length + pad.length + text.length + 1
+        el.setSelectionRange(caret, caret)
+        el.focus()
+      }
+
+      document.addEventListener('paste', (event) => {
+        handlePaste(event).catch((error) => toast(String(error.message ?? error), true))
+      })
+
+      /* ── M3.3 出卷 ─────────────────────────────────────────── */
+      const exState = {
+        blueprint: null,
+        exams: [],
+        samples: [],
+        creating: false,
+      }
+
+      function exPhaseLabel(phase) {
+        return phase === 'final' ? '期末' : phase === 'midterm' ? '期中' : '平时'
+      }
+
+      /* 样卷下拉：只列本学科的 exam_sample。 */
+      async function loadExamSamples() {
+        if (!state.subjectId) return
+        const data = await api(`resources?subject=${encodeURIComponent(state.subjectId)}`)
+        exState.samples = (data.resources ?? []).filter((r) => r.docRole === 'exam_sample' && r.status !== 'archived')
+        const sel = $('exSample')
+        const keep = sel.value
+        sel.innerHTML = [`<option value="">不关联（按蓝图微调）</option>`]
+          .concat(exState.samples.map((r) => `<option value="${esc(r.id)}">${esc(r.title)}</option>`))
+          .join('')
+        sel.value = exState.samples.some((r) => r.id === keep) ? keep : ''
+      }
+
+      function renderBlueprint() {
+        const bp = exState.blueprint
+        const list = $('exBpList')
+        const empty = $('exBpEmpty')
+        if (!bp || bp.ok === false) {
+          list.textContent = ''
+          empty.hidden = false
+          empty.textContent = bp?.reason ?? '点「预览蓝图」看这份卷子怎么配题'
+          $('exBpNote').textContent = ''
+          return
+        }
+        empty.hidden = true
+        const rows = (bp.sections ?? []).filter((s) => s.count > 0 || s.eligible)
+        list.innerHTML = rows.map((s) => {
+          const label = s.chapter === '.' ? '（未分章）' : s.chapter
+          const w = '★'.repeat(Math.max(0, Math.min(3, s.weight))) || '—'
+          const factor = s.mistakeFactor > 1 ? `　错题 ${s.mistakes} 道 ×${s.mistakeFactor}` : ''
+          return `<div class="bp-row">
+            <div class="bp-head">
+              <span class="bp-name">${esc(label)}</span>
+              <span class="bp-count">${s.count} 题</span>
+            </div>
+            <div class="bp-meta">权重 ${w}　库存 ${s.cards} 卡${factor}　score ${s.score}</div>
+            ${s.shortfall > 0 ? `<div class="bp-warn">卡不够：少了 ${s.shortfall} 题</div>` : ''}
+          </div>`
+        }).join('')
+        const sum = rows.reduce((a, s) => a + s.count, 0)
+        $('exBpNote').textContent = bp.notice || `${sum} / ${bp.total} 题　${bp.weighted ? '按考纲权重' : '平时阶段（权重统一按 2 档）'}`
+      }
+
+      async function loadBlueprint() {
+        if (!state.subjectId) return
+        const qs = new URLSearchParams({
+          subject: state.subjectId,
+          phase: $('exPhase').value,
+          total: $('exTotal').value || '20',
+        })
+        if ($('exSample').value) qs.set('sample', $('exSample').value)
+        const bp = await api(`exam/blueprint?${qs.toString()}`)
+        exState.blueprint = bp
+        renderBlueprint()
+        $('exHint').textContent = bp.ok === false ? (bp.reason ?? '') : `已排 ${bp.placed} 题`
+      }
+
+      function renderExams() {
+        const list = $('exList')
+        const empty = $('exEmpty')
+        if (exState.exams.length === 0) {
+          list.innerHTML = ''
+          empty.hidden = false
+          return
+        }
+        empty.hidden = true
+        list.innerHTML = exState.exams.map((e) => {
+          const when = new Date((e.created || 0) * 1000)
+          const stamp = `${when.getMonth() + 1}-${String(when.getDate()).padStart(2, '0')} ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`
+          return `<div class="ex-row" data-id="${esc(e.id)}">
+            <div class="ex-main">
+              <div class="ex-title">${esc(e.title)}</div>
+              <div class="ex-meta">${esc(stamp)}　${esc(exPhaseLabel(e.scope?.phase))}　${Number(e.scope?.placed ?? 0)} 题</div>
+            </div>
+            <div class="ex-btns">
+              <button data-act="print">打印</button>
+              <button data-act="tex">.tex</button>
+              <button data-act="md">.md</button>
+              <button data-act="del" class="danger">删</button>
+            </div>
+          </div>`
+        }).join('')
+      }
+
+      async function loadExams() {
+        if (!state.subjectId) return
+        await loadExamSamples()
+        const data = await api(`exams?subject=${encodeURIComponent(state.subjectId)}`)
+        exState.exams = data.exams ?? []
+        renderExams()
+      }
+
+      /* 打印走独立窗口：`window.open` 到 `/selfstudy/exam/<id>/print`。 */
+      function openExamPrint(examId) {
+        const url = `${API.replace(/\/api\/?$/, '')}/exam/${encodeURIComponent(examId)}/print`
+        const win = window.open(url, '_blank')
+        if (!win) toast('浏览器拦了新窗口，请允许弹出窗口后重试', true)
+      }
+
+      async function createExam() {
+        if (!state.subjectId) { toast('先选一个学科', true); return }
+        if (exState.creating) return
+        exState.creating = true
+        $('exCreate').disabled = true
+        try {
+          const body = {
+            subjectId: state.subjectId,
+            phase: $('exPhase').value,
+            total: Number($('exTotal').value || 20),
+            title: $('exTitle').value.trim(),
+            sampleResourceId: $('exSample').value,
+          }
+          const res = await api('exam/new', { method: 'POST', body })
+          if (res.ok === false) {
+            toast(res.reason ?? '出卷失败', true)
+            exState.blueprint = res.blueprint ?? exState.blueprint
+            renderBlueprint()
+            return
+          }
+          toast(`已出卷：${res.exam.title}`)
+          $('exTitle').value = ''
+          await loadExams()
+          openExamPrint(res.exam.id)
+        } finally {
+          exState.creating = false
+          $('exCreate').disabled = false
+        }
+      }
+
+      function exportExam(examId, format) {
+        const base = API.replace(/\/api\/?$/, '')
+        const a = document.createElement('a')
+        a.href = `${base}/api/exam/export?id=${encodeURIComponent(examId)}&format=${format}`
+        a.download = ''
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+      }
+
+      async function deleteExam(examId, title) {
+        if (!window.confirm(`删除「${title}」？卷子删掉后不可恢复，卡片与错题不受影响。`)) return
+        await api('exam/delete', { method: 'POST', body: { id: examId } })
+        toast('已删除')
+        await loadExams()
+      }
+
+      $('exBlueprint').addEventListener('click', () => {
+        loadBlueprint().catch((e) => toast(e.message, true))
+      })
+      $('exCreate').addEventListener('click', () => {
+        createExam().catch((e) => toast(e.message, true))
+      })
+      $('exRefresh').addEventListener('click', () => {
+        loadExams().catch((e) => toast(e.message, true))
+      })
+      $('exPhase').addEventListener('change', () => {
+        const t = $('exTotal')
+        if (t.value === '20' || t.value === '30') t.value = $('exPhase').value === 'final' ? '30' : '20'
+        loadBlueprint().catch(() => { /* 蓝图预览失败不打断操作 */ })
+      })
+      $('exList').addEventListener('click', (event) => {
+        const btn = event.target.closest('button[data-act]')
+        const row = event.target.closest('.ex-row')
+        if (!btn || !row) return
+        const id = row.dataset.id
+        const exam = exState.exams.find((e) => e.id === id)
+        const act = btn.dataset.act
+        if (act === 'print') openExamPrint(id)
+        if (act === 'tex') exportExam(id, 'tex')
+        if (act === 'md') exportExam(id, 'md')
+        if (act === 'del') deleteExam(id, exam?.title ?? id).catch((e) => toast(e.message, true))
+      })
+
       /* ── wiring ────────────────────────────────────────────── */
       async function refreshAll() {
         await loadSubjects()
         await loadDashboard()
+        loadBackups().catch(() => {})
         if (state.tab === 'audit' || state.tab === 'review') await loadPreviews()
         if (state.tab === 'cards') await loadCardList()
         if (state.tab === 'syllabus') await loadSyllabus()
+        if (state.tab === 'mistakes') await loadMistakes()
       }
 
       $('subjectSel').addEventListener('change', async (event) => {
@@ -2127,16 +3154,22 @@
           await loadPreviews()
           if (state.tab === 'cards') await loadCardList()
           if (state.tab === 'syllabus') await loadSyllabus()
+          if (state.tab === 'mistakes') { mkState.offset = 0; mkState.chap = ''; mkState.errType = ''; mkState.q = ''; await loadMistakes() }
         } catch (error) { toast(error.message, true) }
       })
 
       $('phaseSel').addEventListener('change', async (event) => {
         const phase = event.target.value
         try {
-          await api('phase', { method: 'POST', body: { subjectId: state.subjectId, phase } })
+          const out = await api('phase', { method: 'POST', body: { subjectId: state.subjectId, phase } })
           state.phase = phase
           await loadSubjects()
-          toast(`已切到${phase === 'final' ? '期末' : phase === 'midterm' ? '期中' : '平时'}阶段`)
+          await loadDashboard()
+          const bits = [`已切到${phase === 'final' ? '期末' : phase === 'midterm' ? '期中' : '平时'}阶段`]
+          if (out.retention != null && phase !== 'normal') bits.push(`保持率 ${pct(out.retention)}`)
+          if (phase !== 'normal') bits.push(out.weighted ? `考纲权重 ${out.weightRows} 条` : '暂无考纲权重')
+          toast(bits.join('，'))
+          if (state.tab === 'review') await loadPreviews()
         } catch (error) { toast(error.message, true) }
       })
 
@@ -2161,6 +3194,38 @@
       })
       $('cardSearch').addEventListener('keydown', (event) => {
         if (event.key === 'Enter') $('cardSearchBtn').click()
+      })
+      $('cardNewBtn').addEventListener('click', () => openCardEditor(null))
+      $('archiveBtn').addEventListener('click', async () => {
+        const current = state.subjects.find((s) => s.id === state.subjectId)
+        if (!current) return
+        const ok = window.confirm(
+          `归档「${current.name}」？\n\n· 本科不再出现在学科下拉里\n· 卡片、复习日志、讲义全部保留\n· 想看归档学科需在接口上带 archived=1`
+        )
+        if (!ok) return
+        try {
+          await api('subject/status', { method: 'POST', body: { subjectId: state.subjectId, status: 'archived' } })
+          toast(`已归档 ${current.name}`)
+          localStorage.removeItem('selfstudy.subject')
+          state.subjectId = ''
+          await refreshAll()
+        } catch (error) { toast(String(error.message ?? error), true) }
+      })
+      $('ceCancel').addEventListener('click', closeCardEditor)
+      $('ceSave').addEventListener('click', () => saveCardEditor())
+      $('cardModal').addEventListener('click', (event) => {
+        if (event.target === $('cardModal')) closeCardEditor()
+      })
+      $('cardRows').addEventListener('click', (event) => {
+        const editBtn = event.target.closest('[data-card-edit]')
+        if (editBtn) {
+          const id = editBtn.dataset.cardEdit
+          const card = (state.cardList ?? []).find((c) => c.id === id)
+          openCardEditor(card ?? { id, front: '', back: '' })
+          return
+        }
+        const delBtn = event.target.closest('[data-card-del]')
+        if (delBtn) deleteCardRow(delBtn.dataset.cardDel)
       })
       $('prevPage').addEventListener('click', () => {
         state.cards.offset = Math.max(0, state.cards.offset - state.cards.limit)
