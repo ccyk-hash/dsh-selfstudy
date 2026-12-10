@@ -115,3 +115,37 @@ M4.1 把到期数算成「`phasePolicy` 过滤后的到期卡」，与「今日�
 `verify-stats.mjs` 的 ③ 组专门守这条：`bio(final)` 到期必须是 2（排除
 `weight=0` 的 1 张），切回 `normal` 必须是 3。后续任何改动若绕过
 `phasePolicy`，这组会红。
+
+---
+
+## KI-6｜`search_index.db` 的 `doc.path` 是 UNIQUE，但原始 `file_rel_path` 不唯一
+
+**现象**
+
+`data/search_index.db` 的 `doc` 表由 legacy 建，`path TEXT UNIQUE`。而
+`resource_units.file_rel_path` 是**相对学科目录**的路径，同一个文件名在多个学科下
+真实存在：
+
+```
+biochem/notes/期中必背重点清单_四科.html
+marx/notes/期中必背重点清单_四科.html
+organic/notes/期中必背重点清单_四科.html
+physics_up/notes/期中必背重点清单_四科.html
+```
+
+M4.2 若照 legacy 直接写 `file_rel_path`，第二篇起全部撞 UNIQUE，索引只留一篇
+却标 `docs=194`——检索结果静默缺 3/4。
+
+**M4.2 的处理（已落地，不是遗留 bug）**
+
+`lib/search.js` 的 `buildIndex()` 一律写成 `${subject_id}/${file_rel_path}`，
+`verify-search.mjs` 的 ③ 组用两学科同名文件守这条。这是**绕开**而不是**修表**：
+`doc` 表结构仍与 legacy 一致（不能改，M1 迁移验收要求形状不变）。
+
+**为什么仍登记**
+
+表语义与数据语义不一致这件事本身没解决。若后续要按 `path` 反查学科
+（例如「打开这篇的原文」），必须记得先 split 掉第一段。彻底归一需要改
+`doc` 表加 `subject_id` 列，属于结构变更，等统一治理。
+
+---

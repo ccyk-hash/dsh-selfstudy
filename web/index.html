@@ -333,6 +333,22 @@
       .verdictnotes { margin: 8px 0 0; padding-left: 20px; font-size: 12px; color: var(--muted); }
       .verdictnotes li { margin: 2px 0; }
 
+      /* ── 检索（M4.2）───────────────────────────────────────── */
+      .hitlist { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+      .hitlist li {
+        border: 1px solid var(--line); border-radius: 10px; background: var(--card);
+        padding: 10px 12px; cursor: pointer;
+      }
+      .hitlist li:hover { border-color: var(--accent); }
+      .hitlist .hithead { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+      .hitlist .hittitle { font-weight: 600; }
+      .hitlist .hitsnip { margin-top: 4px; font-size: 12px; color: var(--muted); line-height: 1.55; }
+      .hitlist .hitbadge {
+        font-size: 11px; padding: 1px 6px; border-radius: 999px;
+        background: var(--accent-soft); color: var(--accent);
+      }
+      .hitlist .hitscore { margin-left: auto; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+      .hitlist mark { background: var(--warn-soft); color: inherit; border-radius: 3px; padding: 0 1px; }
       .chartgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-top: 16px; }
       .chart {
         margin: 0; padding: 12px 14px 6px;
@@ -576,6 +592,7 @@
       <button role="tab" data-tab="mistakes" aria-selected="false">错题<span class="count" id="tabMistakeCount">0</span></button>
       <button role="tab" data-tab="exam" aria-selected="false">出卷</button>
       <button role="tab" data-tab="stats" aria-selected="false">统计</button>
+      <button role="tab" data-tab="search" aria-selected="false">检索</button>
     </nav>
 
     <main>
@@ -1091,6 +1108,29 @@
           </table>
         </div>
         <p class="note" id="stRowsNote"></p>
+      </section>
+
+      <!-- 检索 -->
+      <section id="panel-search" hidden>
+        <div class="toolbar">
+          <input id="seQuery" type="search" placeholder="搜正文、标题、卡片（支持空格分词，如「葡萄糖 变旋」）" style="flex: 1; min-width: 220px" />
+          <button id="seGo" class="primary">检索</button>
+          <span class="note" id="seMeta"></span>
+        </div>
+
+        <div class="toolbar">
+          <div class="seg" role="group" aria-label="学科范围">
+            <button id="seScopeAll" aria-pressed="true">全部学科</button>
+            <button id="seScopeOne" aria-pressed="false">当前学科</button>
+          </div>
+          <span class="spacer" style="flex: 1"></span>
+          <span class="note" id="seIndex"></span>
+          <button id="seRebuild">重建索引</button>
+        </div>
+
+        <p class="note" id="seHint">索引只覆盖教材/笔记/课件（canonical 与 supplement），废稿不入库；卡片始终实时匹配。</p>
+        <ul class="hitlist" id="seHits"></ul>
+        <p class="note" id="seEmpty" hidden></p>
       </section>
 
     </main>
@@ -2178,6 +2218,181 @@
       /** 统计页当前范围：`all` 或 `subject`。切学科时单科视图跟着换。 */
       state.statsScope = 'all'
 
+      /* ── 检索（M4.2）───────────────────────────────────────── */
+      state.search = { q: '', scope: 'all', data: null, busy: false }
+
+      /** 高亮命中词：只处理纯文本节点，不碰已生成的标签。 */
+      function highlight(text, terms) {
+        const source = String(text ?? '')
+        if (!terms || terms.length === 0) return document.createTextNode(source)
+        const frag = document.createDocumentFragment()
+        // 长词优先，避免「糖」把「糖类」切碎后剩下的部分匹配不上。
+        const sorted = [...terms].sort((a, b) => b.length - a.length).map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+        if (sorted.length === 0) return document.createTextNode(source)
+        const re = new RegExp(`(${sorted.join('|')})`, 'gi')
+        let last = 0
+        for (const m of source.matchAll(re)) {
+          if (m.index > last) frag.appendChild(document.createTextNode(source.slice(last, m.index)))
+          const mark = document.createElement('mark')
+          mark.textContent = m[0]
+          frag.appendChild(mark)
+          last = m.index + m[0].length
+        }
+        if (last < source.length) frag.appendChild(document.createTextNode(source.slice(last)))
+        return frag
+      }
+
+      function renderHits(data) {
+        const list = $('seHits')
+        list.textContent = ''
+        const hits = data?.hits ?? []
+        const empty = $('seEmpty')
+        if (hits.length === 0) {
+          empty.hidden = false
+          empty.textContent = data?.query
+            ? `没有命中「${data.query}」。${data.engine === 'like' ? '索引未建，当前只搜标题与卡片。' : '换个说法，或确认资料是否已导入。'}`
+            : ''
+          return
+        }
+        empty.hidden = true
+        for (const hit of hits) {
+          const li = document.createElement('li')
+          const head = document.createElement('div')
+          head.className = 'hithead'
+          const badge = document.createElement('span')
+          badge.className = 'hitbadge'
+          badge.textContent = hit.kind === 'card' ? '卡片' : '资料'
+          const title = document.createElement('span')
+          title.className = 'hittitle'
+          title.appendChild(highlight(hit.title, data.terms ?? [data.query]))
+          head.append(badge, title)
+          if (typeof hit.score === 'number') {
+            const score = document.createElement('span')
+            score.className = 'hitscore'
+            score.textContent = hit.score.toFixed(2)
+            head.appendChild(score)
+          }
+          li.appendChild(head)
+          if (hit.snippet) {
+            const snip = document.createElement('div')
+            snip.className = 'hitsnip'
+            snip.appendChild(highlight(hit.snippet, data.terms ?? [data.query]))
+            li.appendChild(snip)
+          }
+          // 资料命中 → 跳到「资料」页打开该单元；卡片命中 → 跳到题库并带上检索词。
+          li.addEventListener('click', () => openHit(hit))
+          list.appendChild(li)
+        }
+      }
+
+      async function openHit(hit) {
+        if (hit.kind === 'card') {
+          state.cards.q = String(hit.title ?? '').slice(0, 40)
+          state.cards.audit = ''
+          state.cards.offset = 0
+          switchTab('cards')
+          return
+        }
+        // 单元：复用「资料」页的阅读器。索引只给了 unit_id，没有 resource_id
+        // （`doc` 表是 legacy 形状，不能加列），所以先切到该学科、载入资料列表，
+        // 再从单元清单里反查它属于哪份资料。
+        if (!hit.subjectId) { toast('该命中没有学科信息', true); return }
+        state.subjectId = hit.subjectId
+        localStorage.setItem('selfstudy.subject', hit.subjectId)
+        await loadSubjects()
+        switchTab('docs')
+        await loadResources()
+        // `loadResources()` 已经把第一份资料的单元载进来了，先查它，再逐个换。
+        let res = null
+        let unit = state_docs.units.find((u) => u.id === hit.id) ?? null
+        if (unit) {
+          res = state_docs.current
+        } else {
+          for (const r of state_docs.resources) {
+            if (r.id === state_docs.current?.id) continue
+            await selectResource(r)
+            unit = state_docs.units.find((u) => u.id === hit.id) ?? null
+            if (unit) { res = r; break }
+          }
+        }
+        if (!res || !unit) { toast('找不到对应资料（可能已被删除或标为废稿）', true); return }
+        await openUnit(res, unit)
+      }
+
+      async function loadSearchPanel() {
+        $('seScopeAll').setAttribute('aria-pressed', String(state.search.scope === 'all'))
+        $('seScopeOne').setAttribute('aria-pressed', String(state.search.scope === 'subject'))
+        $('seScopeOne').disabled = !state.subjectId
+        await refreshIndexStatus()
+        if (state.search.data) renderHits(state.search.data)
+        $('seQuery').focus()
+      }
+
+      async function refreshIndexStatus() {
+        try {
+          const st = await api('search/status')
+          const note = $('seIndex')
+          if (st.docs === 0) {
+            note.textContent = '索引未建：当前只能搜标题与卡片。'
+            note.style.color = 'var(--warn)'
+          } else if (st.stale) {
+            note.textContent = `索引格式过期（v${st.version}→v${st.expectedVersion}），需重建。`
+            note.style.color = 'var(--warn)'
+          } else {
+            note.textContent = `索引 ${st.docs} 篇 · ${st.grams.toLocaleString()} 词元 · k1=${st.k1} b=${st.b}`
+            note.style.color = ''
+          }
+          return st
+        } catch (e) {
+          $('seIndex').textContent = `索引状态不可用：${e.message}`
+          return null
+        }
+      }
+
+      async function runSearchPanel() {
+        const q = $('seQuery').value.trim()
+        if (q === '') { toast('先输入检索词', true); return }
+        if (state.search.busy) return
+        state.search.busy = true
+        const go = $('seGo')
+        go.disabled = true
+        try {
+          const params = new URLSearchParams({ q, limit: '30' })
+          if (state.search.scope === 'subject' && state.subjectId) params.set('subject', state.subjectId)
+          const t0 = performance.now()
+          const data = await api(`search?${params.toString()}`)
+          const wall = performance.now() - t0
+          state.search.q = q
+          state.search.data = data
+          renderHits(data)
+          const parts = [`${data.hits.length} 条`, `engine=${data.engine}`, `${wall.toFixed(0)} ms`]
+          if (data.engine === 'bm25' && typeof data.ms === 'number') parts[2] = `服务端 ${data.ms.toFixed(0)} ms`
+          if (data.relaxed) parts.push('已放宽为任一词命中')
+          if (data.notice) parts.push(data.notice)
+          $('seMeta').textContent = parts.join(' · ')
+        } finally {
+          state.search.busy = false
+          go.disabled = false
+        }
+      }
+
+      async function rebuildIndex() {
+        const btn = $('seRebuild')
+        btn.disabled = true
+        btn.textContent = '建索引…'
+        try {
+          const stats = await api('search/rebuild?force=1', { method: 'POST', body: {} })
+          const bits = [`${stats.docs} 篇`, `${stats.grams.toLocaleString()} 词元`, `${(stats.ms / 1000).toFixed(1)} s`]
+          if (stats.missing) bits.push(`${stats.missing} 篇缺文件`)
+          toast(`索引已重建：${bits.join(' · ')}`)
+          await refreshIndexStatus()
+          if (state.search.q) await runSearchPanel()
+        } finally {
+          btn.disabled = false
+          btn.textContent = '重建索引'
+        }
+      }
+
       async function loadStats() {
         const scope = state.statsScope === 'subject' ? 'subject' : 'all'
         if (scope === 'subject' && !state.subjectId) {
@@ -2313,7 +2528,7 @@
         for (const b of document.querySelectorAll('#tabs button')) {
           b.setAttribute('aria-selected', String(b.dataset.tab === tab))
         }
-        for (const name of ['today', 'audit', 'review', 'cards', 'docs', 'syllabus', 'study', 'mistakes', 'exam', 'stats']) {
+        for (const name of ['today', 'audit', 'review', 'cards', 'docs', 'syllabus', 'study', 'mistakes', 'exam', 'stats', 'search']) {
           $(`panel-${name}`).hidden = name !== tab
         }
         if (tab === 'audit' || tab === 'review') loadPreviews().catch((e) => toast(e.message, true))
@@ -2324,6 +2539,7 @@
         if (tab === 'mistakes') loadMistakes().catch((e) => toast(e.message, true))
         if (tab === 'exam') loadExams().catch((e) => toast(e.message, true))
         if (tab === 'stats') loadStats().catch((e) => toast(e.message, true))
+        if (tab === 'search') loadSearchPanel().catch((e) => toast(e.message, true))
       }
 
       /* ── overlay: audit (A/X/E) and review (space/1-4/u) ───── */
@@ -3675,6 +3891,19 @@
         loadStats().catch((e) => toast(e.message, true))
       })
       $('stRefresh').addEventListener('click', () => loadStats().catch((e) => toast(e.message, true)))
+      $('seGo').addEventListener('click', () => runSearchPanel().catch((e) => toast(e.message, true)))
+      $('seQuery').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') runSearchPanel().catch((err) => toast(err.message, true))
+      })
+      $('seScopeAll').addEventListener('click', () => {
+        state.search.scope = 'all'
+        loadSearchPanel().catch((e) => toast(e.message, true))
+      })
+      $('seScopeOne').addEventListener('click', () => {
+        state.search.scope = 'subject'
+        loadSearchPanel().catch((e) => toast(e.message, true))
+      })
+      $('seRebuild').addEventListener('click', () => rebuildIndex().catch((e) => toast(e.message, true)))
       $('ovExit').addEventListener('click', closeFlow)
       $('ovEditSave').addEventListener('click', saveEdit)
       $('ovEditCancel').addEventListener('click', () => {

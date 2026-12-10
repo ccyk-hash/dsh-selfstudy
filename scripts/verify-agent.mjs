@@ -269,19 +269,46 @@ async function main() {
 
     await rejects('空检索词被拒', async () => agent.runSearch(db, dataDir, { query: '   ' }), /缺少检索词/)
 
-    // 灌一条索引行，验证「有行就走索引」这条分支
+    // 灌一条索引行，验证「有行就走索引」这条分支。
+    // M4.2 起索引带格式版本：只写 doc 不写 idx_meta，`indexStatus()` 会判定
+    // 「格式过期」并主动退化到 LIKE——那是正确行为，所以这里必须把版本号
+    // 一起写上，才是在测「索引可用」这条路。
     const searchDb = await import(pathToFileURL(join(ROOT, 'lib/db.js')).href)
+    const searchMod = await import(pathToFileURL(join(ROOT, 'lib/search.js')).href)
     const sdb = searchDb.openSearchDb(dataDir).db
     try {
+      sdb.exec(`CREATE TABLE IF NOT EXISTS idx_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`)
       sdb.prepare('INSERT INTO doc (path, subject_id, unit_id, title, chars, mtime, body) VALUES (?,?,?,?,?,?,?)')
-        .run('vault/biochem/notes/x/index.md', SUB, uIn, '第9章 糖类', 100, now, '葡萄糖 变旋现象 环状结构')
+        .run('vault/biochem/notes/x/index.md', SUB, uIn, '第9章 糖类 单糖', 100, now, '葡萄糖 变旋现象 环状结构 单糖')
+      // 倒排也要一起灌：M4.2 的查询走 `post`，光有 `doc.body` 是查不到的。
+      const docId = Number(sdb.prepare('SELECT id FROM doc WHERE path = ?').get('vault/biochem/notes/x/index.md').id)
+      const ins = sdb.prepare('INSERT INTO post (g, doc, tf) VALUES (?,?,?)')
+      for (const [g, tf] of searchMod.termFreq('第9章 糖类 单糖\n葡萄糖 变旋现象 环状结构 单糖')) ins.run(g, docId, tf)
+      sdb.prepare('INSERT INTO idx_meta (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+        .run('version', String(searchMod.INDEX_VERSION))
     } finally {
       sdb.close()
     }
     const bm25 = agent.runSearch(db, dataDir, { query: '变旋', subject: SUB })
     check('索引有行时 engine=bm25', bm25.engine === 'bm25', bm25.engine)
     check('索引命中带 snippet', (bm25.hits[0]?.snippet ?? '').includes('变旋'), bm25.hits[0]?.snippet ?? '')
-    check('标题命中权重更高', bm25.hits[0]?.score >= 1, String(bm25.hits[0]?.score))
+    // 真 BM25 在「语料只有 1 篇、词出现在该篇」时 idf = ln(1 + 0.5/1.5) ≈ 0.2877，
+    // 得分必然是 0.288 量级——以前那条 `score >= 1` 是给假 BM25（标题权重拍脑袋）
+    // 写的基线，换成真倒排后就不成立了。这里改成对真公式做断言。
+    {
+      const N = 1
+      const df = 1
+      const idf = Math.log(1 + (N - df + 0.5) / (df + 0.5))
+      const chars = 100
+      const avgdl = 100
+      const tfOf = (t) => searchMod.termFreq('第9章 糖类 单糖\n葡萄糖 变旋现象 环状结构 单糖').get(t)
+      const tf = tfOf('变旋')
+      const want = (idf * (tf * (searchMod.BM25_K1 + 1)))
+        / (tf + searchMod.BM25_K1 * (1 - searchMod.BM25_B + (searchMod.BM25_B * chars) / avgdl))
+      check('得分与 BM25 手算一致', Math.abs(bm25.hits[0].score - Math.round(want * 1000) / 1000) <= 1e-3,
+        `实得 ${bm25.hits[0]?.score} / 手算 ${Math.round(want * 1000) / 1000}`)
+      check('得分是正数（idf 未塌成 0）', bm25.hits[0].score > 0, String(bm25.hits[0].score))
+    }
 
     /* ───────────── ⑦ 工具真实注册 ───────────── */
     section('⑦ 工具注册（自带 defineTool）')

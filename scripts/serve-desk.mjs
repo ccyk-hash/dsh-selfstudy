@@ -20,7 +20,7 @@ import { dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 
-import { openStudyDb } from '../lib/db.js'
+import { openStudyDb, openSearchDb } from '../lib/db.js'
 import {
   listSubjects, subjectDashboard, listCards, auditQueue, reviewQueue,
   reviewQueueDetailed, applyAudit, gradeCard, undoReview, reviewStreak,
@@ -52,6 +52,7 @@ import {
   examForPrint, toLatex, toMarkdown, DEFAULT_TOTAL, TYPE_ORDER, readSampleHtml,
 } from '../lib/exam.js'
 import { buildStats, reviewTrend, TREND_DAYS } from '../lib/stats.js'
+import { buildIndex, indexStatus, searchDocs } from '../lib/search.js'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -192,6 +193,61 @@ const server = createServer(async (req, res) => {
           subjectId: q.get('subject') ?? '',
           days: Number(q.get('days') ?? TREND_DAYS),
         }))
+      }
+      // M4.2 全文检索：与生产 `lib/index.js` 同构。
+      if (route === 'search' && isRead) {
+        const query = q.get('q') ?? q.get('query') ?? ''
+        if (query.trim() === '') return sendJson(res, 400, { ok: false, error: '缺少检索词 q' })
+        const subject = q.get('subject') ?? ''
+        const limit = Number(q.get('limit') ?? 20)
+        const cardHits = db.prepare(`
+          SELECT c.id, c.subject_id AS subjectId, c.front, c.back, c.kind, c.chap
+            FROM cards c
+           WHERE (c.front LIKE ? ESCAPE '\\' OR c.back LIKE ? ESCAPE '\\')
+             AND (? = '' OR c.subject_id = ?)
+           ORDER BY c.id LIMIT ?
+        `).all(`%${query}%`, `%${query}%`, subject, subject, limit)
+          .map((c) => ({
+            kind: 'card', id: c.id, subjectId: c.subjectId,
+            title: String(c.front ?? '').slice(0, 120),
+            snippet: String(c.back ?? '').slice(0, 200), chap: c.chap ?? '',
+          }))
+        let unitHits = []
+        let engine = 'like'
+        let meta = {}
+        const { db: sdb } = openSearchDb(DATA_DIR)
+        try {
+          const status = indexStatus(sdb)
+          if (status.docs > 0 && !status.stale) {
+            const found = searchDocs(sdb, { query, subjectId: subject, limit })
+            unitHits = found.hits
+            engine = 'bm25'
+            meta = { terms: found.terms, relaxed: found.relaxed, ms: found.ms }
+          }
+        } finally {
+          try { sdb.close() } catch { /* 关两次不值得报错 */ }
+        }
+        const payload = { engine, query, subjectId: subject, ...meta, hits: [...unitHits, ...cardHits].slice(0, limit) }
+        if (engine === 'like') payload.notice = '全文索引尚未建立，已退化为子串匹配；点「重建索引」后走 BM25。'
+        return sendJson(res, 200, payload)
+      }
+      if (route === 'search/status' && isRead) {
+        const { db: sdb } = openSearchDb(DATA_DIR)
+        try {
+          return sendJson(res, 200, indexStatus(sdb))
+        } finally {
+          try { sdb.close() } catch { /* 关两次不值得报错 */ }
+        }
+      }
+      if (route === 'search/rebuild' && req.method === 'POST') {
+        const force = ['1', 'true', 'yes'].includes(String(q.get('force') ?? '').toLowerCase())
+        const { db: sdb } = openSearchDb(DATA_DIR)
+        try {
+          const stats = buildIndex(db, sdb, { dataDir: dirname(SOURCE), force })
+          return sendJson(res, 200, { ok: true, ...stats })
+        } finally {
+          try { sdb.close() } catch { /* 关两次不值得报错 */ }
+        }
       }
       if (route === 'audit-queue' && isRead) {
         return sendJson(res, 200, { cards: auditQueue(db, q.get('subject') ?? '', Number(q.get('limit') ?? 20)) })
