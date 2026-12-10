@@ -78,3 +78,40 @@ M3.3 修过一个衍生问题：`fact` 与 `term` 两类卡共 30 张的 `chap` 
 `resource_units` 才有 `file_rel_path`。M3.3 已改为运行时拼路径
 （`lib/exam.js` 的 `resourceAbsPath()`）绕过，但表结构本身仍未归一。
 若 M4 的全文检索要按 unit 建索引，建议届时统一成「两表都存 `file_rel_path`」。
+
+---
+
+## KI-4｜`cards.audit` 全库 916 张都是 `pending`，复习流从未启动
+
+**现象**
+
+`statsOverview` 与 `subjectDashboard` 读出来：9 个学科、916 张卡、
+`approved = 0`、`due = 0`、`mastered = 0`。所有统计图必然全空。
+
+**这不是 bug，是数据状态**
+
+审核闸门（`review_queue` 只返回 `audit='ok'`）按设计工作：一张都没审，
+就一张都不该进复习队列。统计页给出的结论是「6 个学科的卡片全部卡在待审」，
+与库内状态一致——**图表全空是诚实的结果，不是渲染失败**。
+
+**为什么登记在这里**
+
+M4.1 的验收要求「与 SQLite 聚合一致」，全空的库无法证明「有数据时画得对」。
+因此新增 `scripts/make-stats-demo.mjs` 造演示库来验收渲染，真库保持原样。
+若后续要让统计页在真实使用中有内容，需要人真正走一遍审核（916 张），
+属于**人工流程**，不是代码能代劳的。
+
+**附带影响**：`verify-stats.mjs` 用的是自建临时库，不依赖 `data/study.db`
+的审核进度，因此这条不影响门禁。
+
+---
+
+## KI-5｜统计口径与「今日」页的到期数需长期保持同源
+
+M4.1 把到期数算成「`phasePolicy` 过滤后的到期卡」，与「今日」页角标同源。
+两处若有一处偷懒用裸 SQL（`audit='ok' AND due<=now`），冲刺阶段就会出现
+「统计页写 40、点进复习队列只有 3 张」的错觉。
+
+`verify-stats.mjs` 的 ③ 组专门守这条：`bio(final)` 到期必须是 2（排除
+`weight=0` 的 1 张），切回 `normal` 必须是 3。后续任何改动若绕过
+`phasePolicy`，这组会红。
