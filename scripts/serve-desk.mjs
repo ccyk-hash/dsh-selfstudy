@@ -51,6 +51,7 @@ import {
   buildBlueprint, createExam, listExams, getExam, deleteExam, addExamMistake,
   examForPrint, toLatex, toMarkdown, DEFAULT_TOTAL, TYPE_ORDER, readSampleHtml,
 } from '../lib/exam.js'
+import { buildStats, reviewTrend, TREND_DAYS } from '../lib/stats.js'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -177,6 +178,20 @@ const server = createServer(async (req, res) => {
         const subjectId = q.get('subject') ?? ''
         if (!subjectId) return sendJson(res, 400, { ok: false, error: '缺少 subject' })
         return sendJson(res, 200, subjectDashboard(db, subjectId))
+      }
+      if (route === 'stats' && isRead) {
+        const scope = q.get('scope') === 'subject' ? 'subject' : 'all'
+        const subjectId = q.get('subject') ?? ''
+        if (scope === 'subject' && !subjectId) {
+          return sendJson(res, 400, { ok: false, error: 'scope=subject 时必须给 subject' })
+        }
+        return sendJson(res, 200, buildStats(db, { scope, subjectId }))
+      }
+      if (route === 'stats/trend' && isRead) {
+        return sendJson(res, 200, reviewTrend(db, {
+          subjectId: q.get('subject') ?? '',
+          days: Number(q.get('days') ?? TREND_DAYS),
+        }))
       }
       if (route === 'audit-queue' && isRead) {
         return sendJson(res, 200, { cards: auditQueue(db, q.get('subject') ?? '', Number(q.get('limit') ?? 20)) })

@@ -38,6 +38,12 @@ DeepSeek Harness（DSH）自学插件：分科金库、FSRS-5 复习流、错题
   `/selfstudy/exam/<id>/print` 加载 KaTeX `mhchem` 与 `SmilesDrawer`，A4 分页、
   打印媒体下隐藏工具条、`.q` 断页保护；预留 `.tex` / `.md` 导出；答案页每题
   一个「记入错题」按钮，一键回流 `mistakes`。
+- **M4.1 已完成**：跨科总览与单科独立评估仪表盘。`lib/stats.js` 只出数字不出图，
+  四张图（复习趋势折线+面积、审核构成环形、掌握度五桶柱、学科对比/章节错题横条）
+  全部由前端纯 SVG 绘制，零第三方图表库——离线宿主里少一个 CDN 就少一个白屏理由。
+  口径四条：掌握阈值沿用 `MASTERY_S_DAYS=21`；掌握率分母是**已通过**卡（待审卡不稀释）；
+  趋势只数 `undone=0`；到期数走 `phasePolicy`+`inScope`，与「今日」页角标同源。
+  结论（verdict）是规则拼的、不依赖 LLM，且 `headline` 由**触发原因**决定而非按 level 反查。
 - 后续按 M4 分阶段推进，每阶段合并回 `main` 并打 Tag。
 
 ## 已知问题
@@ -60,6 +66,7 @@ dsh-selfstudy/
 │   ├── backup.js     # study.db 每日滚动备份（同日幂等、保留 7 份）
 │   ├── images.js     # Ctrl+V 贴图落盘、去重、user_images/ 相对路径
 │   └── mistakes.js   # 错题本：四档错因、同章提醒、ai_note 缓存、一键转卡
+│   └── stats.js      # M4.1 统计聚合：跨科总览、单科诊断、趋势/环形/柱/横条四类数据
 ├── web/index.html    # 单文件前端（经同源 iframe 加载，天然 CSS 隔离）
 ├── assets/
 │   ├── katex/        # KaTeX + mhchem（离线公式与化学方程式）
@@ -75,12 +82,17 @@ dsh-selfstudy/
     ├── verify-mistakes.mjs # M3.2 错题本 39 项验收
     ├── verify-exam.mjs     # M3.3 加权出卷与打印 48 项验收
     ├── verify-agent.mjs    # M3.4 DOCX 导入 / dsh-tools / `/study` 命令 90 项验收
+    ├── verify-stats.mjs    # M4.1 统计口径 79 项验收（与独立 SQL 逐项比对）
+    ├── make-stats-demo.mjs # 造「有数据」的统计演示库（真库全待审，图表必然全空）
     ├── import-fixtures.mjs # 真实落盘导入（写 data/study.db 与 vault/）
     ├── serve-desk.mjs      # 本地夹具服务（不经 DSH 也能验收前端）
     ├── ui-probe.mjs        # 无头 Chrome + CDP 的界面验收
     ├── ui-probe-m3.mjs     # M3.1 界面验收（备份 / 阶段横幅 / 题库双向写 / 贴图）
     ├── ui-probe-m3b.mjs    # M3.2 界面验收（错题录入 → 提醒 → 解析 → 转卡 → 删）
-    └── ui-probe-m3c.mjs    # M3.3 界面验收（蓝图 / 出卷 / A4 打印 / 错题回流）
+    ├── ui-probe-m3c.mjs    # M3.3 界面验收（蓝图 / 出卷 / A4 打印 / 错题回流）
+    ├── ui-probe-m4.mjs     # M4.1 界面验收（四图重绘 / 换 scope / 表口径 / 零报错）
+    ├── shot-m3.mjs         # M3.1 交付截图
+    └── shot-m4.mjs         # M4.1 交付截图（含 390px 移动端溢出检查）
 ```
 
 ## 夹具
@@ -117,6 +129,7 @@ node scripts/verify-phase.mjs     # M3.1：阶段过滤 / 权重优先 / 备份�
 node scripts/verify-mistakes.mjs  # M3.2：错题本四档 / 同章提醒 / 缓存 / 转卡
 node scripts/verify-exam.mjs      # M3.3：蓝图权重 / 题型配比 / 打印页 / 导出
 node scripts/verify-agent.mjs     # M3.4：DOCX 解析入库 / 4 个 dsh-tools / `/study` 命令族
+node scripts/verify-stats.mjs     # M4.1：统计口径与独立 SQL 逐项比对
 ```
 
 界面验收需要先起夹具服务（`node scripts/serve-desk.mjs --port 4199`），再：
@@ -125,6 +138,15 @@ node scripts/verify-agent.mjs     # M3.4：DOCX 解析入库 / 4 个 dsh-tools /
 node scripts/ui-probe-m3.mjs  --url http://127.0.0.1:4199/selfstudy/
 node scripts/ui-probe-m3b.mjs --url http://127.0.0.1:4199/selfstudy/
 node scripts/ui-probe-m3c.mjs --url http://127.0.0.1:4199/selfstudy/ --out D:/tmp/ui-m3c
+node scripts/ui-probe-m4.mjs  --url http://127.0.0.1:4199/selfstudy/
+```
+
+真库里 916 张卡全在 `pending`，统计页的图表必然全空（这是「没数据不说谎」）。
+要看有数据时的画法，另造一份演示库再起夹具：
+
+```bash
+node scripts/make-stats-demo.mjs --out D:/tmp/stats-demo/study.db
+node scripts/serve-desk.mjs --port 4199 --db D:/tmp/stats-demo/study.db
 ```
 
 ## 许可

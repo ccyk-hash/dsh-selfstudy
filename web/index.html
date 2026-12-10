@@ -317,6 +317,56 @@
         line-height: 1.7;
       }
       .banner b { font-weight: 700; }
+      .banner.warn { border-color: var(--warn); background: var(--warn-soft); }
+      .banner.danger { border-color: var(--danger); background: var(--danger-soft); }
+
+      /* ── 统计页（M4.1） ──────────────────────────────────── */
+      .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+      .seg button {
+        border: 0; border-radius: 0; background: transparent;
+        padding: 5px 12px; font-size: 12.5px; cursor: pointer; color: var(--muted);
+      }
+      .seg button + button { border-left: 1px solid var(--line); }
+      .seg button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+      .seg button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+      .verdictnotes { margin: 8px 0 0; padding-left: 20px; font-size: 12px; color: var(--muted); }
+      .verdictnotes li { margin: 2px 0; }
+
+      .chartgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-top: 16px; }
+      .chart {
+        margin: 0; padding: 12px 14px 6px;
+        border: 1px solid var(--line); border-radius: 12px; background: var(--card);
+      }
+      .chart figcaption {
+        font-size: 12.5px; font-weight: 600; margin-bottom: 6px;
+        display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap;
+      }
+      .chart figcaption .note { font-weight: 400; }
+      /* 图表用 `currentColor` 画轴与文字，所以配色跟着明暗主题自动走。 */
+      .chart .chartbody { height: 150px; color: var(--fg); }
+      .chart .chartbody svg { display: block; width: 100%; height: 100%; overflow: visible; }
+      .chart .chartempty {
+        height: 100%; display: flex; align-items: center; justify-content: center;
+        color: var(--muted); font-size: 12px;
+      }
+      tr.archived td { color: var(--muted); }
+
+      /* 统计表在窄屏上横向滚动，而不是把列挤成一列单字。
+         `.tablewrap` 全局是 `overflow: hidden`（为了圆角裁切），窄屏下会把
+         表格裁掉；这里只对统计页放开横向滚动，并给表格一个最小宽度，
+         让「学科/阶段/卡片…」八列都保持可读。 */
+      #panel-stats .tablewrap { overflow-x: auto; }
+      #panel-stats table { min-width: 560px; }
+      #panel-stats th, #panel-stats td { white-space: nowrap; }
+      /* 学科名是唯一的长文本列：允许换行，但仍给足宽度。 */
+      #panel-stats td:first-child, #panel-stats th:first-child {
+        white-space: normal; min-width: 120px; max-width: 220px;
+      }
+      @media (max-width: 640px) {
+        #panel-stats .toolbar { flex-wrap: wrap; row-gap: 8px; }
+        #panel-stats .chartgrid { grid-template-columns: 1fr; }
+      }
 
       details.selfcheck { margin-top: 24px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
       details.selfcheck summary { cursor: pointer; color: var(--muted); font-size: 12px; }
@@ -525,6 +575,7 @@
       <button role="tab" data-tab="study" aria-selected="false">自学</button>
       <button role="tab" data-tab="mistakes" aria-selected="false">错题<span class="count" id="tabMistakeCount">0</span></button>
       <button role="tab" data-tab="exam" aria-selected="false">出卷</button>
+      <button role="tab" data-tab="stats" aria-selected="false">统计</button>
     </nav>
 
     <main>
@@ -989,6 +1040,57 @@
             </div>
           </div>
         </div>
+      </section>
+
+      <!-- 统计（M4.1：跨科总览 / 单科独立诊断，纯 SVG 图表） -->
+      <section id="panel-stats" hidden>
+        <div class="toolbar">
+          <div class="seg" role="group" aria-label="统计范围">
+            <button id="stScopeAll" aria-pressed="true">全部学科</button>
+            <button id="stScopeOne" aria-pressed="false">当前学科</button>
+          </div>
+          <span class="spacer" style="flex: 1"></span>
+          <span class="note" id="stScopeNote"></span>
+          <button id="stRefresh">刷新</button>
+        </div>
+
+        <p class="banner" id="stVerdict" hidden></p>
+        <ul class="verdictnotes" id="stVerdictNotes" hidden></ul>
+
+        <div class="chartgrid">
+          <figure class="chart">
+            <figcaption>复习趋势<span class="note" id="stTrendNote"></span></figcaption>
+            <div class="chartbody" id="stTrend"></div>
+          </figure>
+          <figure class="chart">
+            <figcaption>审核构成<span class="note" id="stMixNote"></span></figcaption>
+            <div class="chartbody" id="stMix"></div>
+          </figure>
+          <figure class="chart">
+            <figcaption>掌握度分布<span class="note" id="stBucketNote"></span></figcaption>
+            <div class="chartbody" id="stBuckets"></div>
+          </figure>
+          <figure class="chart">
+            <figcaption id="stFourthTitle">学科对比</figcaption>
+            <div class="chartbody" id="stFourth"></div>
+          </figure>
+        </div>
+
+        <h2>逐科指标</h2>
+        <div class="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>学科</th><th style="width: 70px">阶段</th>
+                <th style="width: 80px">卡片</th><th style="width: 80px">待审</th>
+                <th style="width: 70px">到期</th><th style="width: 90px">掌握率</th>
+                <th style="width: 90px">自学</th><th style="width: 70px">错题</th>
+              </tr>
+            </thead>
+            <tbody id="stRows"></tbody>
+          </table>
+        </div>
+        <p class="note" id="stRowsNote"></p>
       </section>
 
     </main>
@@ -1822,13 +1924,396 @@
         }
       }
 
+      /* ── stats：纯 SVG 图表（M4.1） ────────────────────────── */
+      // 图表不引第三方库：这个页面要能在离线宿主里跑，多一个 CDN 就多一个
+      // 断网即白屏的理由。四张图都按 viewBox 缩放，容器换宽度时不用重算。
+      const SVG_NS = 'http://www.w3.org/2000/svg'
+      const CHART_W = 320
+      const CHART_H = 150
+
+      function svgEl(name, attrs = {}) {
+        const el = document.createElementNS(SVG_NS, name)
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v))
+        return el
+      }
+
+      /** 建一张空图：`viewBox` 固定、宽度撑满容器，高度由 CSS 决定。 */
+      function newChart(host, label) {
+        host.textContent = ''
+        const svg = svgEl('svg', {
+          viewBox: `0 0 ${CHART_W} ${CHART_H}`,
+          preserveAspectRatio: 'none',
+          role: 'img',
+          'aria-label': label,
+        })
+        host.appendChild(svg)
+        return svg
+      }
+
+      function chartEmpty(host, message) {
+        host.textContent = ''
+        const p = document.createElement('div')
+        p.className = 'chartempty'
+        p.textContent = message
+        host.appendChild(p)
+      }
+
+      /**
+       * 折线 + 面积：复习趋势。
+       *
+       * 横轴按点数均分而不是按日期刻度——14 个点是连续日期，均分即等比，
+       * 少一层日期运算就少一处时区错。
+       */
+      function drawTrend(host, trend) {
+        const points = trend.points ?? []
+        if (points.length === 0) return chartEmpty(host, '还没有复习记录')
+        // 全 0 的折线贴在底线上，看着像画坏了；直接说「这 14 天没有复习」更清楚。
+        if (!Number(trend.total ?? 0)) return chartEmpty(host, `近 ${trend.days} 天还没有复习记录`)
+        const svg = newChart(host, `近 ${trend.days} 天复习趋势`)
+        const padL = 6
+        const padR = 6
+        const padT = 10
+        const padB = 16
+        const w = CHART_W - padL - padR
+        const h = CHART_H - padT - padB
+        const max = Math.max(1, Number(trend.max ?? 0))
+
+        // 基线
+        svg.appendChild(svgEl('line', {
+          x1: padL, y1: padT + h, x2: padL + w, y2: padT + h,
+          stroke: 'currentColor', 'stroke-opacity': '0.18', 'stroke-width': '1',
+          'vector-effect': 'non-scaling-stroke',
+        }))
+
+        const xOf = (i) => (points.length === 1 ? padL + w / 2 : padL + (w * i) / (points.length - 1))
+        const yOf = (v) => padT + h - (h * Number(v ?? 0)) / max
+
+        const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(2)},${yOf(p.count).toFixed(2)}`).join(' ')
+        const area = `${line} L${xOf(points.length - 1).toFixed(2)},${padT + h} L${xOf(0).toFixed(2)},${padT + h} Z`
+        svg.appendChild(svgEl('path', { d: area, fill: 'var(--accent)', 'fill-opacity': '0.14' }))
+        svg.appendChild(svgEl('path', {
+          d: line, fill: 'none', stroke: 'var(--accent)', 'stroke-width': '1.6',
+          'vector-effect': 'non-scaling-stroke', 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
+        }))
+
+        // 失误点（grade=1）用空心圆单独标出来：复习量涨但全在忘是坏信号。
+        points.forEach((p, i) => {
+          if (!p.lapsed) return
+          svg.appendChild(svgEl('circle', {
+            cx: xOf(i).toFixed(2), cy: yOf(p.count).toFixed(2), r: '2.6',
+            fill: 'var(--bg)', stroke: 'var(--danger)', 'stroke-width': '1.4',
+          }))
+        })
+
+        // 末点实心，方便一眼看出「今天」
+        const last = points[points.length - 1]
+        svg.appendChild(svgEl('circle', {
+          cx: xOf(points.length - 1).toFixed(2), cy: yOf(last.count).toFixed(2), r: '2.4',
+          fill: 'var(--accent)',
+        }))
+        return svg
+      }
+
+      /** 环形图：审核构成。用 `stroke-dasharray` 画弧，避免手算 path。 */
+      function drawDonut(host, mix) {
+        const slices = (mix.slices ?? []).filter((s) => s.value > 0)
+        if (slices.length === 0) return chartEmpty(host, '还没有卡片')
+        const svg = newChart(host, '审核构成环形图')
+        const cx = CHART_W / 2
+        const cy = CHART_H / 2
+        const r = Math.min(CHART_W, CHART_H) / 2 - 12
+        const circ = 2 * Math.PI * r
+        const total = slices.reduce((s, x) => s + x.value, 0)
+        const colors = { pending: 'var(--warn)', ok: 'var(--accent)', rejected: 'var(--danger)' }
+
+        // 底环：让「缺口」也有颜色，不然总和大片留白像画错了
+        svg.appendChild(svgEl('circle', {
+          cx, cy, r, fill: 'none', stroke: 'currentColor', 'stroke-opacity': '0.10', 'stroke-width': '14',
+        }))
+
+        let offset = 0
+        for (const s of slices) {
+          const len = (circ * s.value) / total
+          svg.appendChild(svgEl('circle', {
+            cx, cy, r, fill: 'none',
+            stroke: colors[s.key] ?? 'var(--muted)',
+            'stroke-width': '14',
+            'stroke-dasharray': `${Math.max(0, len - 0.6).toFixed(2)} ${(circ - Math.max(0, len - 0.6)).toFixed(2)}`,
+            'stroke-dashoffset': (-offset).toFixed(2),
+            // 12 点方向起画
+            transform: `rotate(-90 ${cx} ${cy})`,
+          }))
+          offset += len
+        }
+        const t1 = svgEl('text', {
+          x: cx, y: cy - 2, 'text-anchor': 'middle', 'font-size': '18', 'font-weight': '650',
+          fill: 'currentColor',
+        })
+        t1.textContent = String(total)
+        svg.appendChild(t1)
+        const t2 = svgEl('text', {
+          x: cx, y: cy + 13, 'text-anchor': 'middle', 'font-size': '9', fill: 'currentColor',
+          'fill-opacity': '0.55',
+        })
+        t2.textContent = '张卡片'
+        svg.appendChild(t2)
+        return svg
+      }
+
+      /** 纵向柱：掌握度分布。 */
+      function drawBars(host, buckets, label) {
+        const list = buckets ?? []
+        const max = Math.max(1, ...list.map((b) => Number(b.value ?? 0)))
+        if (list.every((b) => !b.value)) return chartEmpty(host, '还没有已通过审核的卡片')
+        const svg = newChart(host, label)
+        const padB = 22
+        const padT = 8
+        const h = CHART_H - padB - padT
+        const slot = CHART_W / list.length
+        const bw = Math.min(34, slot * 0.56)
+
+        list.forEach((b, i) => {
+          const v = Number(b.value ?? 0)
+          const bh = (h * v) / max
+          const x = slot * i + (slot - bw) / 2
+          const y = padT + h - bh
+          svg.appendChild(svgEl('rect', {
+            x: x.toFixed(2), y: y.toFixed(2), width: bw.toFixed(2), height: Math.max(bh, v > 0 ? 1.5 : 0).toFixed(2),
+            rx: '3',
+            fill: b.key === 's99' ? 'var(--ok)' : 'var(--accent)',
+            'fill-opacity': b.key === 's99' ? '0.85' : '0.55',
+          }))
+          if (v > 0) {
+            const tv = svgEl('text', {
+              x: (slot * i + slot / 2).toFixed(2), y: (y - 3).toFixed(2),
+              'text-anchor': 'middle', 'font-size': '9', fill: 'currentColor', 'fill-opacity': '0.75',
+            })
+            tv.textContent = String(v)
+            svg.appendChild(tv)
+          }
+          const tl = svgEl('text', {
+            x: (slot * i + slot / 2).toFixed(2), y: CHART_H - 8,
+            'text-anchor': 'middle', 'font-size': '8.5', fill: 'currentColor', 'fill-opacity': '0.6',
+          })
+          tl.textContent = b.label
+          svg.appendChild(tl)
+        })
+        return svg
+      }
+
+      /**
+       * 横向分组条：学科对比 / 章节错题 / 错题类型 / 权重分布。
+       *
+       * 一个函数盖三种图，是因为它们结构相同（标签 + 一到两条数值），
+       * 各写一份只会让三处边界条件各自长歪。
+       */
+      function drawHBars(host, rows, opts = {}) {
+        const list = rows ?? []
+        if (list.length === 0) return chartEmpty(host, opts.empty ?? '暂无数据')
+        const max = Math.max(1, Number(opts.max ?? 0) || Math.max(...list.map((r) => Number(r.value ?? r.total ?? 0))))
+        const rowH = Math.max(18, Math.min(30, CHART_H / list.length))
+        const height = Math.max(CHART_H, list.length * rowH + 8)
+        host.textContent = ''
+        const svg = svgEl('svg', {
+          viewBox: `0 0 ${CHART_W} ${height}`,
+          preserveAspectRatio: 'none',
+          role: 'img',
+          'aria-label': opts.label ?? '条形图',
+        })
+        host.appendChild(svg)
+
+        // 标签列宽度按字数估算：`viewBox` 是 320 宽、字号 8.5，一个汉字约
+        // 占 8.5 单位。学科名动辄十几个字，固定 72 会被条形压住，所以先按
+        // 最长标签撑宽，再给条形留至少 90 单位；超长的截断加省略号，
+        // 完整名字放 `<title>` 里，鼠标悬停仍可读。
+        const longest = list.reduce((m, r) => Math.max(m, String(r.label ?? r.chap ?? r.key ?? '').length), 0)
+        const maxLabelW = opts.maxLabelWidth ?? 108
+        const labelW = Math.max(opts.labelWidth ?? 72, Math.min(maxLabelW, longest * 8.6 + 4))
+        const barW = Math.max(90, CHART_W - labelW - 26)
+        const maxChars = Math.max(4, Math.floor((labelW - 4) / 8.6))
+
+        list.forEach((r, i) => {
+          const y = i * rowH + 4
+          const raw = String(r.label ?? r.chap ?? r.key ?? '')
+          const shown = raw.length > maxChars ? `${raw.slice(0, maxChars - 1)}…` : raw
+          const label = svgEl('text', {
+            x: '0', y: (y + rowH * 0.62).toFixed(2), 'font-size': '8.5',
+            fill: 'currentColor', 'fill-opacity': '0.7',
+          })
+          label.textContent = shown
+          if (shown !== raw) {
+            const t = svgEl('title')
+            t.textContent = raw
+            label.appendChild(t)
+          }
+          svg.appendChild(label)
+
+          // 主条
+          const v = Number(r.value ?? r.approved ?? 0)
+          const w1 = (barW * v) / max
+          svg.appendChild(svgEl('rect', {
+            x: labelW, y: (y + 3).toFixed(2), width: Math.max(w1, v > 0 ? 1.5 : 0).toFixed(2),
+            height: (rowH * 0.42).toFixed(2), rx: '2', fill: opts.color ?? 'var(--accent)', 'fill-opacity': '0.65',
+          }))
+
+          // 第二条（待审）：叠在下面一行细条
+          if (r.pending !== undefined) {
+            const w2 = (barW * Number(r.pending ?? 0)) / max
+            svg.appendChild(svgEl('rect', {
+              x: labelW, y: (y + 3 + rowH * 0.46).toFixed(2), width: Math.max(w2, Number(r.pending) > 0 ? 1.5 : 0).toFixed(2),
+              height: (rowH * 0.28).toFixed(2), rx: '2', fill: 'var(--warn)', 'fill-opacity': '0.6',
+            }))
+          }
+
+          const tv = svgEl('text', {
+            x: CHART_W - 2, y: (y + rowH * 0.62).toFixed(2), 'text-anchor': 'end', 'font-size': '8.5',
+            fill: 'currentColor', 'fill-opacity': '0.75',
+          })
+          tv.textContent = r.pending !== undefined ? `${v}+${r.pending}` : String(v)
+          svg.appendChild(tv)
+        })
+        return svg
+      }
+
+      /** 统计页当前范围：`all` 或 `subject`。切学科时单科视图跟着换。 */
+      state.statsScope = 'all'
+
+      async function loadStats() {
+        const scope = state.statsScope === 'subject' ? 'subject' : 'all'
+        if (scope === 'subject' && !state.subjectId) {
+          toast('先选一个学科', true)
+          return
+        }
+        const qs = scope === 'subject'
+          ? `stats?scope=subject&subject=${encodeURIComponent(state.subjectId)}`
+          : 'stats?scope=all'
+        const data = await api(qs)
+        state.stats = data
+
+        $('stScopeAll').setAttribute('aria-pressed', String(scope === 'all'))
+        $('stScopeOne').setAttribute('aria-pressed', String(scope === 'subject'))
+        $('stScopeOne').disabled = !state.subjectId
+        $('stScopeNote').textContent = scope === 'all'
+          ? '跨科总览：归档学科不进汇总。'
+          : `单科诊断：${data.subject?.name ?? state.subjectId}（${data.subject?.phase ?? 'normal'} 阶段）`
+
+        // 结论横幅：level 决定配色，headline 由后端按触发原因给出。
+        const v = data.verdict ?? { level: 'info', headline: '', notes: [] }
+        const banner = $('stVerdict')
+        banner.hidden = false
+        banner.className = `banner ${v.level === 'danger' ? 'danger' : v.level === 'warn' ? 'warn' : ''}`.trim()
+        banner.textContent = v.headline ?? ''
+        const notes = $('stVerdictNotes')
+        notes.textContent = ''
+        const list = v.notes ?? []
+        notes.hidden = list.length === 0
+        for (const n of list) {
+          const li = document.createElement('li')
+          li.textContent = n
+          notes.appendChild(li)
+        }
+
+        const charts = data.charts ?? {}
+        const trend = charts.reviewTrend ?? { days: 14, points: [], total: 0, max: 0 }
+        drawTrend($('stTrend'), trend)
+        $('stTrendNote').textContent = ` · 近 ${trend.days} 天 ${trend.total} 次（空心圈 = 忘了）`
+
+        drawDonut($('stMix'), charts.auditMix ?? { slices: [], total: 0 })
+        const mixTotal = charts.auditMix?.total ?? 0
+        $('stMixNote').textContent = mixTotal > 0 ? ` · ${mixTotal} 张` : ''
+
+        drawBars($('stBuckets'), charts.masteryBuckets?.buckets ?? [], '掌握度分布')
+        const bucketTotal = charts.masteryBuckets?.total ?? 0
+        $('stBucketNote').textContent = bucketTotal > 0 ? ` · 已通过 ${bucketTotal} 张` : ''
+
+        // 第四张图按范围换：总览看学科对比，单科看章节错题。
+        if (scope === 'all') {
+          $('stFourthTitle').textContent = '学科对比（已通过 / 待审）'
+          const rows = (charts.subjectCompare?.rows ?? []).map((r) => ({
+            label: r.label, value: r.approved, pending: r.pending,
+          }))
+          drawHBars($('stFourth'), rows, {
+            max: charts.subjectCompare?.max ?? 0,
+            label: '学科对比',
+            labelWidth: 78,
+            empty: '还没有学科',
+          })
+        } else {
+          $('stFourthTitle').textContent = '章节错题排行'
+          const rows = (charts.chapterMistakes?.rows ?? []).map((r) => ({ label: r.chap, value: r.value }))
+          drawHBars($('stFourth'), rows, {
+            max: charts.chapterMistakes?.max ?? 0,
+            label: '章节错题',
+            labelWidth: 78,
+            color: 'var(--danger)',
+            empty: '这一科还没有错题',
+          })
+        }
+
+        renderStatsRows(data)
+      }
+
+      /** 逐科指标表：总览列出全部学科，单科只列自己（对比基准仍然是全部）。 */
+      function renderStatsRows(data) {
+        const tbody = $('stRows')
+        tbody.textContent = ''
+        const rows = data.scope === 'all'
+          ? (data.rows ?? [])
+          : [{
+              id: data.subjectId,
+              name: data.subject?.name ?? data.subjectId,
+              phase: data.subject?.phase ?? 'normal',
+              total: data.eval?.total ?? 0,
+              pending: data.eval?.pending ?? 0,
+              due: data.eval?.due ?? 0,
+              masteryRate: data.eval?.masteryRate ?? null,
+              selfStudyRate: data.eval?.selfStudyRate ?? null,
+              mistakes: data.eval?.mistakes ?? 0,
+              status: 'active',
+            }]
+        if (rows.length === 0) {
+          const tr = document.createElement('tr')
+          const td = document.createElement('td')
+          td.colSpan = 8
+          td.className = 'note'
+          td.textContent = '还没有学科'
+          tr.appendChild(td)
+          tbody.appendChild(tr)
+          return
+        }
+        for (const r of rows) {
+          const tr = document.createElement('tr')
+          if (r.status === 'archived') tr.className = 'archived'
+          const cells = [
+            r.name + (r.status === 'archived' ? '（已归档）' : ''),
+            r.phase === 'final' ? '期末' : r.phase === 'midterm' ? '期中' : '平时',
+            String(r.total ?? 0),
+            String(r.pending ?? 0),
+            String(r.due ?? 0),
+            pct(r.masteryRate),
+            pct(r.selfStudyRate),
+            String(r.mistakes ?? 0),
+          ]
+          cells.forEach((text, i) => {
+            const td = document.createElement('td')
+            td.textContent = text
+            if (i >= 2) td.style.fontVariantNumeric = 'tabular-nums'
+            tr.appendChild(td)
+          })
+          tbody.appendChild(tr)
+        }
+        $('stRowsNote').textContent = data.scope === 'all'
+          ? '掌握率 = S ≥ 21 天的卡 / 已通过卡；自学 = 已完成课时 / 总课时；归档学科只出现在表里，不计入汇总。'
+          : '单科视图只列本科；切回「全部学科」看横向对比。'
+      }
+
       /* ── tabs ──────────────────────────────────────────────── */
       function switchTab(tab) {
         state.tab = tab
         for (const b of document.querySelectorAll('#tabs button')) {
           b.setAttribute('aria-selected', String(b.dataset.tab === tab))
         }
-        for (const name of ['today', 'audit', 'review', 'cards', 'docs', 'syllabus', 'study', 'mistakes', 'exam']) {
+        for (const name of ['today', 'audit', 'review', 'cards', 'docs', 'syllabus', 'study', 'mistakes', 'exam', 'stats']) {
           $(`panel-${name}`).hidden = name !== tab
         }
         if (tab === 'audit' || tab === 'review') loadPreviews().catch((e) => toast(e.message, true))
@@ -1838,6 +2323,7 @@
         if (tab === 'study') loadTree().catch((e) => toast(e.message, true))
         if (tab === 'mistakes') loadMistakes().catch((e) => toast(e.message, true))
         if (tab === 'exam') loadExams().catch((e) => toast(e.message, true))
+        if (tab === 'stats') loadStats().catch((e) => toast(e.message, true))
       }
 
       /* ── overlay: audit (A/X/E) and review (space/1-4/u) ───── */
@@ -3180,6 +3666,15 @@
       $('goReview').addEventListener('click', () => startFlow('review').catch((e) => toast(e.message, true)))
       $('startAudit').addEventListener('click', () => startFlow('audit').catch((e) => toast(e.message, true)))
       $('startReview').addEventListener('click', () => startFlow('review').catch((e) => toast(e.message, true)))
+      $('stScopeAll').addEventListener('click', () => {
+        state.statsScope = 'all'
+        loadStats().catch((e) => toast(e.message, true))
+      })
+      $('stScopeOne').addEventListener('click', () => {
+        state.statsScope = 'subject'
+        loadStats().catch((e) => toast(e.message, true))
+      })
+      $('stRefresh').addEventListener('click', () => loadStats().catch((e) => toast(e.message, true)))
       $('ovExit').addEventListener('click', closeFlow)
       $('ovEditSave').addEventListener('click', saveEdit)
       $('ovEditCancel').addEventListener('click', () => {
