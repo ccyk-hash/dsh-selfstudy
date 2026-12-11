@@ -59,6 +59,8 @@ DEF_REV_RE = re.compile(
 
 **触发时机**：M3 / M4 全部落地、结构稳定后，统一做一次数据治理。
 
+> **治理状态（2026-12-11，`chore/data-reconcile`）**：✅ **已治理（方案 A）**。由 `scripts/reconcile-data.mjs --apply` 在单事务内修复上述 2 行（主键不变，提前自动备份至 `backups/study-pre-reconcile-20261211-183344.db`）。
+
 ---
 
 ## KI-2｜`.` 章（未分章卡片）的考纲权重缺省语义
@@ -70,6 +72,8 @@ M3.3 修过一个衍生问题：`fact` 与 `term` 两类卡共 30 张的 `chap` 
 这属于**兜底而非正解**。正解是在数据治理时把这 30 张卡按 `src` 回填到真实
 章名（`src` 里已带 `第X章_xxx` 目录名，可无损推导）。同样留到统一处理。
 
+> **治理状态（2026-12-11，`chore/data-reconcile`）**：🟡 **部分治理**。实测全库 `chap='.'` 共 **507** 行（并非仅 `biochem` 的 30 行）。已安全回填 **1** 行单章来源（`马克思主义基本原理/05_第五章_资本主义的发展及其趋势.html#04e0ce7d` → `第五章_资本主义的发展及其趋势`）；其余 **506** 行为多章合集/总纲文件（如 `期中必背重点清单_四科.html`、`马克思主义基本原理_背诵自检提纲.html`），保持原样不做猜测。
+
 ---
 
 ## KI-3｜`resources` 与 `resource_units` 的路径列不一致
@@ -78,6 +82,8 @@ M3.3 修过一个衍生问题：`fact` 与 `term` 两类卡共 30 张的 `chap` 
 `resource_units` 才有 `file_rel_path`。M3.3 已改为运行时拼路径
 （`lib/exam.js` 的 `resourceAbsPath()`）绕过，但表结构本身仍未归一。
 若 M4 的全文检索要按 unit 建索引，建议届时统一成「两表都存 `file_rel_path`」。
+
+> **治理状态（2026-12-11，`chore/data-reconcile`）**：✅ **已治理**。已为 `resources` 表新增 `file_rel_path TEXT` 列并回填 **244 / 244** 行。
 
 ---
 
@@ -147,5 +153,7 @@ M4.2 若照 legacy 直接写 `file_rel_path`，第二篇起全部撞 UNIQUE，�
 表语义与数据语义不一致这件事本身没解决。若后续要按 `path` 反查学科
 （例如「打开这篇的原文」），必须记得先 split 掉第一段。彻底归一需要改
 `doc` 表加 `subject_id` 列，属于结构变更，等统一治理。
+
+> **治理状态（2026-12-11，`chore/data-reconcile`）**：ℹ️ **核查更新**。实测 `data/search_index.db` 的 `doc` 表**已包含 `subject_id TEXT` 列**，当前为空库（`doc=0`）。`path TEXT UNIQUE` 约束暂保持兼容不变，若后续改为 `UNIQUE(subject_id, path)` 需同步更新 `lib/search.js` 并提升 `INDEX_VERSION`。
 
 ---

@@ -66,7 +66,7 @@ if (APPLY) {
   console.log(`已自动备份：${backupPath}`)
 }
 
-const db = new DatabaseSync(STUDY_DB, APPLY ? undefined : { readOnly: true })
+const db = new DatabaseSync(STUDY_DB, APPLY ? {} : { readOnly: true })
 try {
   // 1. KI-1 计划
   const ki1Rows = db.prepare(
