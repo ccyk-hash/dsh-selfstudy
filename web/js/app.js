@@ -1,6 +1,12 @@
 import { api } from './api.js'
 import { $, esc, state, toast, pct, humanBytes, dueText } from './state.js'
 import { drawSmiles, renderRich } from './render.js'
+import { renderMarkdown } from './md-render.js'
+import { vaultUrl } from './urls.js'
+import { mountPanels } from './panels/index.js'
+
+// 面板模板先注入，后面的 `$('panel-…')` 才有元素可取。
+mountPanels(document.getElementById('view'))
 /* ── subjects ──────────────────────────────────────────── */
 async function loadSubjects() {
   const data = await api('subjects')
@@ -329,169 +335,6 @@ async function loadCardList() {
 
 /* ── 资料：金库浏览 / 单元阅读 / 导入 ──────────────────── */
 
-/** 极小 Markdown 渲染：标题、段落、列表、引用、代码、表格、图片、公式。 */
-function renderMarkdown(host, text, baseUrl) {
-  const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n')
-  host.textContent = ''
-  let i = 0
-  const inline = (s) => esc(s)
-    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, src) =>
-      `<img alt="${alt}" src="${esc(resolveRel(baseUrl, src))}" loading="lazy">`)
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, href) =>
-      `<a href="${esc(href)}" target="_blank" rel="noreferrer">${label}</a>`)
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<em>$2</em>')
-
-  while (i < lines.length) {
-    const line = lines[i]
-    if (/^\s*$/.test(line)) { i += 1; continue }
-
-    const anchor = /^<!--\s*page:(\d+)\s*-->$/.exec(line.trim())
-    if (anchor) {
-      const tag = document.createElement('span')
-      tag.className = 'anchor'
-      tag.textContent = `第 ${anchor[1]} 页`
-      host.appendChild(tag)
-      i += 1
-      continue
-    }
-
-    const head = /^(#{1,6})\s+(.*)$/.exec(line)
-    if (head) {
-      const h = document.createElement(`h${Math.min(head[1].length, 3)}`)
-      h.innerHTML = inline(head[2])
-      host.appendChild(h)
-      i += 1
-      continue
-    }
-
-    if (/^```/.test(line)) {
-      const fence = line.slice(3).trim()
-      const body = []
-      i += 1
-      while (i < lines.length && !/^```/.test(lines[i])) { body.push(lines[i]); i += 1 }
-      i += 1
-      if (fence === 'smiles') {
-        const box = document.createElement('div')
-        box.className = 'smiles'
-        host.appendChild(box)
-        drawSmiles(body.join('\n').trim(), box)
-      } else {
-        const pre = document.createElement('pre')
-        const code = document.createElement('code')
-        code.textContent = body.join('\n')
-        pre.appendChild(code)
-        host.appendChild(pre)
-      }
-      continue
-    }
-
-    if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1] ?? '')) {
-      const rows = []
-      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
-        rows.push(lines[i].trim().slice(1, -1).split('|').map((c) => c.trim()))
-        i += 1
-      }
-      const table = document.createElement('table')
-      const thead = document.createElement('thead')
-      const htr = document.createElement('tr')
-      for (const cell of rows[0]) {
-        const th = document.createElement('th')
-        th.innerHTML = inline(cell)
-        htr.appendChild(th)
-      }
-      thead.appendChild(htr)
-      table.appendChild(thead)
-      const tbody = document.createElement('tbody')
-      for (const row of rows.slice(2)) {
-        const tr = document.createElement('tr')
-        for (const cell of row) {
-          const td = document.createElement('td')
-          td.innerHTML = inline(cell)
-          tr.appendChild(td)
-        }
-        tbody.appendChild(tr)
-      }
-      table.appendChild(tbody)
-      host.appendChild(table)
-      continue
-    }
-
-    if (/^\s*([-*+]|\d+\.)\s+/.test(line)) {
-      const ordered = /^\s*\d+\./.test(line)
-      const list = document.createElement(ordered ? 'ol' : 'ul')
-      while (i < lines.length && /^\s*([-*+]|\d+\.)\s+/.test(lines[i])) {
-        const li = document.createElement('li')
-        li.innerHTML = inline(lines[i].replace(/^\s*([-*+]|\d+\.)\s+/, ''))
-        list.appendChild(li)
-        i += 1
-      }
-      host.appendChild(list)
-      continue
-    }
-
-    if (/^\s*>/.test(line)) {
-      const quote = document.createElement('blockquote')
-      const body = []
-      while (i < lines.length && /^\s*>/.test(lines[i])) {
-        body.push(lines[i].replace(/^\s*>\s?/, ''))
-        i += 1
-      }
-      quote.innerHTML = inline(body.join(' '))
-      host.appendChild(quote)
-      continue
-    }
-
-    const para = []
-    while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^(#{1,6}\s|```|<!--\s*page:|>\s*)/.test(lines[i])) {
-      para.push(lines[i])
-      i += 1
-    }
-    if (para.length === 0) { i += 1; continue }
-    const p = document.createElement('p')
-    p.innerHTML = inline(para.join(' '))
-    host.appendChild(p)
-  }
-
-  if (window.renderMathInElement) {
-    try {
-      window.renderMathInElement(host, {
-        delimiters: [
-          { left: '$$', right: '$$', display: true },
-          { left: '$', right: '$', display: false },
-          { left: '\\(', right: '\\)', display: false },
-        ],
-        throwOnError: false,
-        ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'],
-      })
-    } catch (error) { console.warn('[selfstudy] katex render failed', error) }
-  }
-}
-
-/** 把单元 md 里的相对图片路径解析到金库 URL。 */
-function resolveRel(baseUrl, src) {
-  if (/^[a-z]+:|^\//i.test(src)) return src
-  const dir = baseUrl.endsWith('/') ? baseUrl : baseUrl.slice(0, baseUrl.lastIndexOf('/') + 1)
-  return dir + src.replace(/^\.\//, '')
-}
-
-const vaultUrl = (subjectId, relPath) =>
-  `./vault/${encodeURIComponent(subjectId)}/${String(relPath).split('/').map(encodeURIComponent).join('/')}`
-
-/**
- * 正文里存的贴图路径是稳定的 `user_images/<subject>/<file>.png`（与 `data/` 同构），
- * 但 HTTP 上暴露的是 `/selfstudy/user-images/...`，所以渲染时要换前缀。
- * 其它相对路径原样交给 `resolveRel`，不改变既有讲义图片的行为。
- */
-function imageUrl(src) {
-  const s = String(src ?? '')
-  if (/^user_images\//.test(s)) {
-    return `./user-images/${s.slice('user_images/'.length).split('/').map(encodeURIComponent).join('/')}`
-  }
-  return resolveRel(location.pathname, s)
-}
-
 const state_docs = { resources: [], current: null, units: [] }
 const ROLE_LABEL = { textbook: '教材', slides: '课件', notes: '笔记', exam_sample: '样卷' }
 
@@ -559,7 +402,7 @@ async function openUnit(resource, unit) {
   const base = vaultUrl(resource.subjectId, unit.fileRelPath.replace(/[^/]+$/, ''))
   const reader = $('unitReader')
   reader.hidden = false
-  renderMarkdown(reader, text, base)
+  renderMarkdown(reader, text, { baseUrl: base, subjectId: resource.subjectId })
   reader.scrollTop = 0
 }
 
@@ -1729,7 +1572,7 @@ function renderLesson(lesson) {
     body.innerHTML = '<p class="note" style="margin:0">还没有讲义：点「AI 自学」按权重生成，或直接「原文」自己读。</p>'
     return
   }
-  renderMarkdown(body, lesson.content)
+  renderMarkdown(body, lesson.content, { subjectId: state.subjectId })
 }
 
 async function openLesson() {
@@ -1749,7 +1592,7 @@ async function openLesson() {
     const res = await fetch(base, { headers: { accept: 'text/markdown, text/plain' } })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const text = await res.text()
-    renderMarkdown(originBox, text, base)
+    renderMarkdown(originBox, text, { baseUrl: base, subjectId: state.subjectId })
   } catch (error) {
     originBox.textContent = `原文读取失败：${error.message}`
   }

@@ -2,7 +2,9 @@
 /**
  * 1.3 验收 —— 审核流 / 复习流 / 撤销 / 分科隔离 / 连续天数。
  *
- * 全程在**真实库的临时副本**上跑：`study.db` 是 916 张卡的生产数据，验收脚本
+ * 全程在**真实库的临时副本**上跑：`study.db` 是真生产库，卡数会随用随长，
+ * 所以断言只守恒「面板与表一致、审核三态覆盖全部卡片」这类不变量，绝不写死条数。
+ * 旧版把 916 写进断言，库长到 922 之后就一直是红的（本阶段按数据口径修掉）。验收脚本
  * 不能动它。副本用 `VACUUM INTO` 生成，比文件复制更安全（WAL 里未落盘的内容
  * 也会被带上）。
  *
@@ -83,12 +85,31 @@ function main() {
     check('① 旧库 8 个学科齐备', missing.length === 0,
       `缺 ${missing.join(',')}；当前 ${subjects.length} 科`)
     const totalCards = subjects.reduce((n, s) => n + s.total, 0)
-    check('② 卡片总数 === 916', totalCards === 916, `实际 ${totalCards}`)
+    const tableCards = db.prepare('SELECT COUNT(*) AS n FROM cards').get().n
+    check('② 面板卡片总数与 cards 表一致', totalCards === tableCards,
+      `面板 ${totalCards} / 表 ${tableCards}`)
     const organic = subjects.find((s) => s.id === 'organic')
     check('③ organic 有 402 张卡', organic?.total === 402, `实际 ${organic?.total}`)
-    check('④ 全部 916 张 audit=pending',
-      subjects.reduce((n, s) => n + s.pending, 0) === 916)
-    check('⑤ 待复习（approved 且到期）=== 0', subjects.reduce((n, s) => n + s.due, 0) === 0)
+
+    // 审核三态必须盖住每一张卡：旧断言「全部 pending」在真实库被人工审核过之后
+    // 必然失效，这里守的是「分类守恒 + 没有未知状态」。
+    const auditRows = db.prepare("SELECT COALESCE(audit, '<null>') AS a, COUNT(*) AS n FROM cards GROUP BY a").all()
+    const known = new Set(['pending', 'ok', 'rejected'])
+    const audited = auditRows.filter((r) => known.has(r.a)).reduce((n, r) => n + r.n, 0)
+    check('④ audit 三态覆盖全部卡片、无未知状态',
+      audited === tableCards && auditRows.every((r) => known.has(r.a)),
+      JSON.stringify(auditRows))
+
+    // 徽标口径必须是「已审核且到期」的子集（冲刺阶段还会按考纲再收窄），
+    // 并且徽标非零时队列不能是空的 —— 这两条能同时抓住口径漂移和队列坏掉。
+    const nowSec = Math.floor(Date.now() / 1000)
+    const badgeDrift = []
+    for (const s of subjects) {
+      const raw = db.prepare("SELECT COUNT(*) AS n FROM cards WHERE subject_id = ? AND audit = 'ok' AND due <= ?").get(s.id, nowSec).n
+      if (Number(s.due) > raw) badgeDrift.push(`${s.id}: badge ${s.due} > raw ${raw}`)
+      if (Number(s.due) > 0 && reviewQueue(db, s.id, 1).length === 0) badgeDrift.push(`${s.id}: badge ${s.due} but empty queue`)
+    }
+    check('⑤ 到期徽标与复习队列同口径', badgeDrift.length === 0, badgeDrift.join('; '))
 
     const marx = subjects.find((s) => s.id === 'marxism')
     const beforeOrganic = subjectDashboard(db, 'organic')
