@@ -118,9 +118,10 @@ async function main() {
       check('⑦ 表格 caption 与行都在（未截断）', tableCaption >= 1 && tableRows >= 4,
         `caption=${tableCaption} rows=${tableRows}`)
 
-      // 裁图可读：随机取一张确认字节非空且是 JPEG/PNG 头
-      const imgDir = join(vaultRoot, 'math', textbook.vaultRelDir, 'images')
-      const firstImage = (idx.match(/\(images\/([^)]+)\)/) ?? [])[1]
+      // 裁图可读：v17 起图片进学科级资产池 `vault/<subject>/assets/<sha256>.<ext>`，
+      // 正文写相对路径指向它，资源目录下不再有 `images/`。
+      const imgDir = join(vaultRoot, 'math', 'assets')
+      const firstImage = (idx.match(/\((?:\.\.\/)+assets\/([a-f0-9]{64}\.[a-z0-9]+)\)/) ?? [])[1]
       let imageOk = false
       if (firstImage) {
         const buf = readFileSync(join(imgDir, firstImage))
@@ -269,24 +270,24 @@ async function main() {
     check('㉘ 单元 Markdown 200', okRes.status === 200, String(okRes.status))
 
     if (textbook) {
-      const imgUrl = `/vault/math/${textbook.vaultRelDir}/images/${firstImageOf(vaultRoot, textbook)}`
+      const imgUrl = `/vault/math/assets/${firstImageOf(vaultRoot, textbook)}`
       const imgRes = await fetch(base + imgUrl)
       check('㉙ 裁图 200', imgRes.status === 200, String(imgRes.status))
     }
 
     if (textbook) {
-      // 单元 md 在 `chapters/` 下一层，引用必须是 `../images/`；写成 `images/`
-      // 会被解析到 `chapters/images/` 而 404。这条断言把两者的分工钉死。
+      // 单元 md 在 `chapters/` 下，图片在 `vault/<subject>/assets/`；引用必须是
+      // 「若干级 ../ + assets/<sha>.<ext>」。这条断言把两者的分工钉死。
       const chapDir = join(vaultRoot, 'math', textbook.vaultRelDir, 'chapters')
       const firstChap = readdirSync(chapDir).filter((n) => n.endsWith('.md')).sort()[0]
       const chapBody = firstChap ? readFileSync(join(chapDir, firstChap), 'utf8') : ''
-      check('㉞ 单元 md 引用为 ../images/',
-        /\]\(\.\.\/images\/[^)]+\)/.test(chapBody) && !/\]\(images\//.test(chapBody),
+      check('㉞ 单元 md 引用为 ../assets/<sha>.png',
+        /\]\((?:\.\.\/)+assets\/[a-f0-9]{64}\.[a-z0-9]+\)/.test(chapBody) && !/\]\(images\//.test(chapBody),
         firstChap ?? '(无单元)')
 
-      const rel = (chapBody.match(/\]\(\.\.\/images\/([^)]+)\)/) ?? [])[1]
+      const rel = (chapBody.match(/\]\((?:\.\.\/)+assets\/([a-f0-9]{64}\.[a-z0-9]+)\)/) ?? [])[1]
       if (rel) {
-        const unitImgRes = await fetch(base + `/vault/math/${textbook.vaultRelDir}/images/${rel}`)
+        const unitImgRes = await fetch(base + `/vault/math/assets/${rel}`)
         check('㉟ 单元引用解析后可取图', unitImgRes.status === 200, String(unitImgRes.status))
       }
     }
@@ -321,7 +322,7 @@ async function main() {
 
 function firstImageOf(vaultRoot, resource) {
   const idx = readFileSync(join(vaultRoot, 'math', resource.vaultRelDir, 'index.md'), 'utf8')
-  return (idx.match(/\(images\/([^)]+)\)/) ?? [])[1] ?? ''
+  return (idx.match(/\((?:\.\.\/)+assets\/([a-f0-9]{64}\.[a-z0-9]+)\)/) ?? [])[1] ?? ''
 }
 
 process.exit(await main())
