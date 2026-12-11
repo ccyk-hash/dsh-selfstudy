@@ -1,4 +1,6 @@
 /* ── rich rendering: ```smiles → SVG, \ce{} → KaTeX, $..$ → KaTeX ── */
+import { imageUrl } from './urls.js'
+
 export const prefersDark = () => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
 
 export function drawSmiles(smiles, host) {
@@ -71,7 +73,7 @@ export function wrapCe(text) {
   return String(text ?? '').replace(/\\ce\{([^{}]*)\}/g, (_, body) => `$\\ce{${body}}$`)
 }
 
-export function renderRich(host, text) {
+export function renderRich(host, text, options = {}) {
   host.textContent = ''
   for (const part of splitSmiles(text)) {
     if (part.type === 'smiles') {
@@ -85,7 +87,7 @@ export function renderRich(host, text) {
       const fig = document.createElement('figure')
       fig.className = 'shot'
       const img = document.createElement('img')
-      img.src = imageUrl(part.src)
+      img.src = imageUrl(part.src, options)
       img.alt = part.alt || '贴图'
       img.loading = 'lazy'
       fig.appendChild(img)
