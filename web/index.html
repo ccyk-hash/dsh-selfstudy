@@ -645,6 +645,15 @@
           <button class="primary" id="startAudit">进入全屏审核流</button>
           <span class="note" id="auditHint"></span>
         </div>
+        <div class="toolbar" id="auditBatchBar" hidden style="margin-top: 8px">
+          <select id="auditGroupBy" aria-label="分组维度">
+            <option value="chap">按章节</option>
+            <option value="src">按来源</option>
+          </select>
+          <select id="auditGroupValue" aria-label="选择分组" style="max-width: 340px"></select>
+          <button id="auditBatchApprove">整批通过</button>
+          <span class="note" id="auditBatchInfo"></span>
+        </div>
         <div class="tablewrap">
           <table>
             <thead>
@@ -1499,8 +1508,18 @@
           parts.push(`考纲权重已生效（${dash.weightRows} 条），仅复习 weight&gt;0 的单元，权重高的先到期`)
         }
         if (dash.phaseNotice) parts.push(esc(dash.phaseNotice))
+        if (dash.weightsEmpty) {
+          parts.push('尚未录入考纲权重（默认按权重 2 计） · <a href="#" id="goSyllabusLink">去录考纲</a>')
+        }
         banner.hidden = parts.length === 0
         banner.innerHTML = parts.join('　·　')
+        const goSyl = $('goSyllabusLink')
+        if (goSyl) {
+          goSyl.addEventListener('click', (e) => {
+            e.preventDefault()
+            switchTab('syllabus')
+          })
+        }
       }
 
       async function loadBackups() {
@@ -1578,12 +1597,43 @@
         toast(`已开始导出 ${format.toUpperCase()}`)
       }
 
+      let lastAuditGroups = { byChap: [], bySrc: [], pending: 0 }
+
+      function renderAuditGroupOptions() {
+        const by = $('auditGroupBy').value === 'src' ? 'bySrc' : 'byChap'
+        const list = lastAuditGroups[by] ?? []
+        $('auditBatchBar').hidden = list.length === 0
+        $('auditGroupValue').innerHTML = list.map((g) => {
+          const label = g.value === '.' ? '未分章' : (g.value || '（空）')
+          return `<option value="${esc(g.value)}">${esc(label)}（${g.count} 张）</option>`
+        }).join('')
+        $('auditBatchInfo').textContent = list.length
+          ? `共 ${lastAuditGroups.pending} 张待审，可按组整批通过（事后可在题库退回待审）`
+          : ''
+      }
+
+      async function batchApproveAudit() {
+        if (!state.subjectId) return
+        const groupBy = $('auditGroupBy').value === 'src' ? 'src' : 'chap'
+        const value = $('auditGroupValue').value
+        if (value === undefined) return
+        const res = await api('audit/by-group', {
+          method: 'POST',
+          body: { subjectId: state.subjectId, groupBy, value, action: 'approve' },
+        })
+        toast(`已整批通过 ${res.updated ?? 0} 张`)
+        await refreshAll()
+      }
+
       async function loadPreviews() {
         if (!state.subjectId) return
-        const [audit, review] = await Promise.all([
+        const [audit, review, groups] = await Promise.all([
           api(`audit-queue?subject=${encodeURIComponent(state.subjectId)}&limit=8`),
           api(`review-queue?subject=${encodeURIComponent(state.subjectId)}&limit=8`),
+          api(`audit-groups?subject=${encodeURIComponent(state.subjectId)}`).catch(() => ({ byChap: [], bySrc: [], pending: 0 })),
         ])
+        lastAuditGroups = groups ?? { byChap: [], bySrc: [], pending: 0 }
+        renderAuditGroupOptions()
         $('auditPreview').innerHTML = audit.cards.length
           ? audit.cards.map((c) => `
               <tr><td>${esc(c.front)}</td><td>${esc(c.back)}</td><td class="mono">${esc(c.chap)}</td></tr>`).join('')
@@ -3962,6 +4012,8 @@
       $('goAudit').addEventListener('click', () => startFlow('audit').catch((e) => toast(e.message, true)))
       $('goReview').addEventListener('click', () => startFlow('review').catch((e) => toast(e.message, true)))
       $('startAudit').addEventListener('click', () => startFlow('audit').catch((e) => toast(e.message, true)))
+      $('auditGroupBy').addEventListener('change', renderAuditGroupOptions)
+      $('auditBatchApprove').addEventListener('click', () => batchApproveAudit().catch((e) => toast(e.message, true)))
       $('startReview').addEventListener('click', () => startFlow('review').catch((e) => toast(e.message, true)))
       $('stScopeAll').addEventListener('click', () => {
         state.statsScope = 'all'

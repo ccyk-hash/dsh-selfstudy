@@ -1,0 +1,29 @@
+name: gate
+
+on:
+  push:
+    branches: [main, feat/**, fix/**, refactor/**]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: node scripts/verify-bundle.mjs
+      - run: node scripts/smoke.mjs
+      # 注：verify-fsrs / verify-migration / verify-export --real 依赖本地真实库，
+      # verify-import 依赖本地生成的 fixtures/*.pdf，均不在此自动门禁内。
+      - run: |
+          for s in ai course phase mistakes exam agent stats search export desk; do
+            echo "::group::verify-$s"
+            node "scripts/verify-$s.mjs"
+            echo "::endgroup::"
+          done

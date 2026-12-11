@@ -122,6 +122,17 @@ const NASTY = [
     tags: '结构式',
     audit: 'approved',
   },
+  {
+    // T-02 回归样本：竖线分隔多标签（ENV-004 约定）、HTML 尖括号与换行。
+    id: 'biochem#00000006',
+    subjectId: 'biochem',
+    chap: '第2章 酸碱平衡',
+    kind: 'qa',
+    front: '缓冲溶液 pH < 7 判定',
+    back: '第一行：pH < 7 呈酸性\n第二行：pH > 7 呈碱性',
+    tags: '酸碱平衡|缓冲溶液',
+    audit: 'approved',
+  },
 ]
 
 /** 结构式样本在 NASTY 里的定位：断言里要反复用，避免硬编码下标。 */
@@ -443,6 +454,22 @@ async function main() {
         smilesBack.slice(0, 60))
       check('APKG 里不再残留三个反引号', !smilesBack.includes('```'), smilesBack.slice(0, 60))
 
+      // T-02 回归：`|` 多标签拆开、尖括号 HTML 转义、换行转 <br>、noteId/cardId 不重叠。
+      const htmlNote = allNotes.find((n) => String(n.sfld) === '缓冲溶液 pH < 7 判定')
+      const htmlFlds = String(htmlNote?.flds ?? '').split('\u001f')
+      check('APKG 正面尖括号已 HTML 转义且 sfld 保持纯文本',
+        Boolean(htmlNote) && htmlFlds[0] === '缓冲溶液 pH &lt; 7 判定',
+        JSON.stringify(htmlFlds[0]))
+      check('APKG 背面尖括号转义且换行转为 <br>',
+        htmlFlds[1] === '第一行：pH &lt; 7 呈酸性<br>第二行：pH &gt; 7 呈碱性',
+        JSON.stringify(htmlFlds[1]))
+      const htmlTags = String(htmlNote?.tags ?? '').trim().split(/\s+/)
+      check('APKG tags 正确按竖线拆分',
+        htmlTags.includes('酸碱平衡') && htmlTags.includes('缓冲溶液') && !htmlTags.some((t) => t.includes('|')),
+        String(htmlNote?.tags))
+      eq('APKG notes.id 与 cards.id 集合无交叉重叠',
+        Number(anki.prepare('SELECT COUNT(*) AS n FROM notes n INNER JOIN cards c ON c.id = n.id').get().n), 0)
+
       const c = anki.prepare('SELECT type, queue, due, did FROM cards ORDER BY due LIMIT 1').get()
       eq('新卡 type/queue 都是 0', [Number(c.type), Number(c.queue)], [0, 0])
       check('due 从 1 起递增（Anki 新卡排序）', Number(c.due) === 1, `due=${c.due}`)
@@ -511,6 +538,8 @@ async function main() {
           check('没有因同毫秒 id 撞车丢卡（notes 数 = cards 数）',
             Number(realAnki.prepare('SELECT COUNT(*) AS n FROM cards').get().n) === total,
             `重复组 ${dupes}`)
+          eq('真实库 APKG notes.id 与 cards.id 无交叉重叠',
+            Number(realAnki.prepare('SELECT COUNT(*) AS n FROM notes n INNER JOIN cards c ON c.id = n.id').get().n), 0)
         } finally {
           realAnki.close()
         }

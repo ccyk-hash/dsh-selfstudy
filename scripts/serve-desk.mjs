@@ -21,9 +21,10 @@ import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 
 import { openStudyDb, openSearchDb } from '../lib/db.js'
+import { dispatchCoreRoute } from '../lib/routes.js'
 import {
   listSubjects, subjectDashboard, listCards, auditQueue, reviewQueue,
-  reviewQueueDetailed, applyAudit, gradeCard, undoReview, reviewStreak,
+  reviewQueueDetailed, applyAudit, auditGroups, applyAuditByGroup, gradeCard, undoReview, reviewStreak,
   setStudyPhase, setSubjectStatus, createCard, updateCard, deleteCard,
 } from '../lib/study.js'
 import {
@@ -169,32 +170,37 @@ const server = createServer(async (req, res) => {
       const isRead = req.method === 'GET' || req.method === 'HEAD'
       const q = url.searchParams
 
-      if (route === 'subjects' && isRead) {
-        sendJson(res, 200, {
-          subjects: listSubjects(db, { includeArchived: q.get('archived') === '1' }),
-          streak: reviewStreak(db),
-        })
+      // T-06：共享核心路由表（Host 与 serve-desk.mjs 单一真源）。
+      const core = await dispatchCoreRoute({
+        route,
+        method: req.method,
+        isRead,
+        query: q,
+        readBody: () => readBody(req),
+        withStudyDb: async (fn) => fn(db),
+        withBothDbs: async (fn) => {
+          const { db: sdb } = openSearchDb(DATA_DIR)
+          try {
+            return await fn({ studyDb: db, searchDb: sdb, dataDir: dirname(SOURCE) })
+          } finally {
+            try { sdb.close() } catch { /* 关两次不值得报错 */ }
+          }
+        },
+      })
+      if (core !== null) {
+        if (core.kind === 'binary') {
+          res.statusCode = core.status
+          res.setHeader('content-type', core.contentType)
+          res.setHeader('cache-control', 'no-store')
+          res.setHeader('content-disposition', `attachment; filename="${core.filename}"`)
+          res.setHeader('content-length', Buffer.byteLength(core.body))
+          res.end(core.body)
+        } else {
+          sendJson(res, core.status, core.payload)
+        }
         return
       }
-      if (route === 'dashboard' && isRead) {
-        const subjectId = q.get('subject') ?? ''
-        if (!subjectId) return sendJson(res, 400, { ok: false, error: '缺少 subject' })
-        return sendJson(res, 200, subjectDashboard(db, subjectId))
-      }
-      if (route === 'stats' && isRead) {
-        const scope = q.get('scope') === 'subject' ? 'subject' : 'all'
-        const subjectId = q.get('subject') ?? ''
-        if (scope === 'subject' && !subjectId) {
-          return sendJson(res, 400, { ok: false, error: 'scope=subject 时必须给 subject' })
-        }
-        return sendJson(res, 200, buildStats(db, { scope, subjectId }))
-      }
-      if (route === 'stats/trend' && isRead) {
-        return sendJson(res, 200, reviewTrend(db, {
-          subjectId: q.get('subject') ?? '',
-          days: Number(q.get('days') ?? TREND_DAYS),
-        }))
-      }
+
       // M4.2 全文检索：与生产 `lib/index.js` 同构。
       if (route === 'search' && isRead) {
         const query = q.get('q') ?? q.get('query') ?? ''
@@ -231,95 +237,6 @@ const server = createServer(async (req, res) => {
         const payload = { engine, query, subjectId: subject, ...meta, hits: [...unitHits, ...cardHits].slice(0, limit) }
         if (engine === 'like') payload.notice = '全文索引尚未建立，已退化为子串匹配；点「重建索引」后走 BM25。'
         return sendJson(res, 200, payload)
-      }
-      if (route === 'search/status' && isRead) {
-        const { db: sdb } = openSearchDb(DATA_DIR)
-        try {
-          return sendJson(res, 200, indexStatus(sdb))
-        } finally {
-          try { sdb.close() } catch { /* 关两次不值得报错 */ }
-        }
-      }
-      if (route === 'search/rebuild' && req.method === 'POST') {
-        const force = ['1', 'true', 'yes'].includes(String(q.get('force') ?? '').toLowerCase())
-        const { db: sdb } = openSearchDb(DATA_DIR)
-        try {
-          const stats = buildIndex(db, sdb, { dataDir: dirname(SOURCE), force })
-          return sendJson(res, 200, { ok: true, ...stats })
-        } finally {
-          try { sdb.close() } catch { /* 关两次不值得报错 */ }
-        }
-      }
-      if (route === 'audit-queue' && isRead) {
-        return sendJson(res, 200, { cards: auditQueue(db, q.get('subject') ?? '', Number(q.get('limit') ?? 20)) })
-      }
-      if (route === 'review-queue' && isRead) {
-        const { cards, policy } = reviewQueueDetailed(db, q.get('subject') ?? '', Number(q.get('limit') ?? 30))
-        return sendJson(res, 200, {
-          cards,
-          phase: policy.phase,
-          retention: policy.retention,
-          weighted: policy.weighted,
-          weightRows: policy.weightRows,
-          notice: policy.notice,
-        })
-      }
-      if (route === 'cards' && isRead) {
-        return sendJson(res, 200, listCards(db, {
-          subjectId: q.get('subject') ?? '', audit: q.get('audit') ?? '', q: q.get('q') ?? '',
-          limit: Number(q.get('limit') ?? 50), offset: Number(q.get('offset') ?? 0),
-        }))
-      }
-      if (route === 'export' && isRead) {
-        const payload = exportCards(db, {
-          format: (q.get('format') ?? 'csv').toLowerCase(),
-          subjectId: q.get('subject') ?? '',
-          audit: q.get('audit') ?? '',
-        })
-        if (payload.ok === false) return sendJson(res, 400, payload)
-        res.statusCode = 200
-        res.setHeader('content-type', payload.contentType)
-        res.setHeader('cache-control', 'no-store')
-        res.setHeader('content-disposition', `attachment; filename="${payload.filename}"`)
-        res.setHeader('content-length', Buffer.byteLength(payload.body))
-        res.end(payload.body)
-        return
-      }
-      if (route === 'export/status' && isRead) {
-        const row = db.prepare('SELECT COUNT(*) AS n FROM cards').get()
-        const per = db.prepare(
-          'SELECT subject_id AS id, COUNT(*) AS n FROM cards GROUP BY subject_id ORDER BY n DESC',
-        ).all()
-        return sendJson(res, 200, {
-          ok: true,
-          formats: EXPORT_FORMATS,
-          total: Number(row?.n ?? 0),
-          bySubject: per.map((r) => ({ id: String(r.id), n: Number(r.n) })),
-        })
-      }
-      if (route === 'audit' && req.method === 'POST') {
-        return sendJson(res, 200, { ok: true, ...applyAudit(db, await readBody(req)) })
-      }
-      if (route === 'grade' && req.method === 'POST') {
-        return sendJson(res, 200, { ok: true, ...gradeCard(db, await readBody(req)) })
-      }
-      if (route === 'undo' && req.method === 'POST') {
-        return sendJson(res, 200, { ok: true, ...undoReview(db, await readBody(req)) })
-      }
-      if (route === 'phase' && req.method === 'POST') {
-        return sendJson(res, 200, { ok: true, ...setStudyPhase(db, await readBody(req)) })
-      }
-      if (route === 'subject/status' && req.method === 'POST') {
-        return sendJson(res, 200, { ok: true, ...setSubjectStatus(db, await readBody(req)) })
-      }
-      if (route === 'card/new' && req.method === 'POST') {
-        return sendJson(res, 200, { ok: true, ...createCard(db, await readBody(req)) })
-      }
-      if (route === 'card/update' && req.method === 'POST') {
-        return sendJson(res, 200, { ok: true, ...updateCard(db, await readBody(req)) })
-      }
-      if (route === 'card/delete' && req.method === 'POST') {
-        return sendJson(res, 200, { ok: true, ...deleteCard(db, await readBody(req)) })
       }
       if (route === 'mistakes' && req.method === 'GET') {
         const subjectId = url.searchParams.get('subject') ?? ''
