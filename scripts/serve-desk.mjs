@@ -22,6 +22,8 @@ import { DatabaseSync } from 'node:sqlite'
 
 import { openStudyDb, openSearchDb } from '../lib/db.js'
 import { dispatchCoreRoute } from '../lib/routes.js'
+
+import { resolveVaultRequest } from '../lib/routes.js'
 import {
   listSubjects, subjectDashboard, listCards, auditQueue, reviewQueue,
   reviewQueueDetailed, applyAudit, auditGroups, applyAuditByGroup, gradeCard, undoReview, reviewStreak,
@@ -531,10 +533,12 @@ const server = createServer(async (req, res) => {
       return sendFile(res, join(ROOT, 'assets'), rest.slice('assets'.length).replace(/^\/+/, ''))
     }
     // 金库与生产路由同构：`/selfstudy/vault/<subject>/<rel>` → `<dataDir>/vault/<subject>/<rel>`
-    if (rest === 'vault' || rest.startsWith('vault/')) {
-      const rel = rest.slice('vault'.length).replace(/^\/+/, '')
-      if (!rel) { res.statusCode = 404; res.end(); return }
-      return sendFile(res, VAULT_ROOT, rel)
+    // 与生产共用同一个裁决点（lib/routes.js:resolveVaultRequest），不再各写一份。
+    const vaultHit = resolveVaultRequest(rest)
+    if (vaultHit.kind !== 'not-vault') {
+      if (vaultHit.kind === 'empty') { res.statusCode = 404; res.end(); return }
+      if (vaultHit.kind === 'bad-asset') { res.statusCode = 404; res.end('asset not found'); return }
+      return sendFile(res, VAULT_ROOT, vaultHit.rel)
     }
     if (rest === IMAGE_URL_PREFIX || rest.startsWith(`${IMAGE_URL_PREFIX}/`)) {
       const rel = decodeURIComponent(rest.slice(IMAGE_URL_PREFIX.length).replace(/^\/+/, ''))

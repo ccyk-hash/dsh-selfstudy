@@ -4,7 +4,7 @@
  *
  * 覆盖（对应 dsh_selfstudy_v16.md §M4.2 三条验收）：
  *   ① **删库可一键无损重建** —— 记下查询结果快照，`rm search_index.db` 后重跑
- *      `buildIndex(force)`，同一批查询必须逐字节还原（docId / score / snippet
+ *      `buildIndex(force)`，同一批查询必须逐字节还原（unitId / score / snippet
  *      全等）。这条是「索引是派生数据」的唯一硬证明。
  *   ② **废稿不污染检索** —— `status='archived'` 的资料，文件还在盘上，也进不了
  *      doc 表；把它标废稿后重建，对应 doc 行被删掉，同一查询不再命中它。
@@ -15,9 +15,10 @@
  * 另含实现层的九条不变量（计划没点名，但写错就会悄悄退化）：
  *   ④ `tokenize` 语义：CJK 滑窗 bigram、单字保留、拉丁整词 + bigram、NFKC 小写
  *   ⑤ 倒排口径：标题与正文一起进倒排，只出现在标题里的词也能命中
- *   ⑥ `path` 带学科前缀：四个学科各有一份 `notes/期中必背重点清单_四科.html`
- *      时不会互相覆盖（`doc.path` 是 UNIQUE，这是真会踩的坑）
- *   ⑦ 增量：指纹（mtime + chars）不变 → 全 skip；正文变长 → 只更新那一条
+ *   ⑥ 身份是 `unit_id`：两个学科各有一份 `notes/期中必背重点清单_四科.html`
+ *      时不会互相覆盖（legacy 索引按「学科+路径」做唯一键，换个学科就撞；v5 改用
+ *      `unit_id` 主键，同名文件天然是两条独立 doc）
+ *   ⑦ 增量：指纹 `content_sha256` 不变 → 全 skip；正文改了 → 只更新那一条
  *   ⑧ 文件临时不在盘上 → 计入 `missing` 但**保留**已有 doc（不因一次 IO 抖动
  *      销毁索引）；资料被删/标废稿 → doc 与 post 一起清掉
  *   ⑨ BM25 数值：用一条独立 SQL 复算 idf/tf/dl/avgdl 并逐项比对；再验词频高者
@@ -142,16 +143,16 @@ async function main() {
     putFile(vaultRoot, 'biochem', 'notes/糖类讲义/ch09-1.md',
       '## 9.1 单糖的结构\n\n单糖按碳数分为丙糖、丁糖、戊糖、己糖。核糖是戊糖，葡萄糖是己糖。\n')
 
-    // 同名文件：四个学科各一份（doc.path UNIQUE 的真坑）
+    // 同名文件：两个学科各一份（legacy 索引靠「学科+路径」做键，v5 靠 unit_id）
     seedResource(studyDb, { id: 'r_chem_note', subjectId: 'biochem', title: '期中必背', vaultRelDir: 'notes/期中必背' })
-    seedUnit(studyDb, { id: 'u_chem_note', resourceId: 'r_chem_note', seq: 1, title: '期中必背清单', relPath: 'notes/期中必背重点清单_四科.html' })
-    putFile(vaultRoot, 'biochem', 'notes/期中必背重点清单_四科.html',
-      '<h2>生物化学</h2><p>糖酵解 三羧酸循环 氧化磷酸化 线粒体</p>')
+    seedUnit(studyDb, { id: 'u_chem_note', resourceId: 'r_chem_note', seq: 1, title: '期中必背清单', relPath: 'notes/期中必背重点清单_四科.md' })
+    putFile(vaultRoot, 'biochem', 'notes/期中必背重点清单_四科.md',
+      '## 生物化学\n\n糖酵解 三羧酸循环 氧化磷酸化 线粒体\n')
 
     seedResource(studyDb, { id: 'r_marx_note', subjectId: 'marx', title: '期中必背', vaultRelDir: 'notes/期中必背' })
-    seedUnit(studyDb, { id: 'u_marx_note', resourceId: 'r_marx_note', seq: 1, title: '期中必背清单', relPath: 'notes/期中必背重点清单_四科.html' })
-    putFile(vaultRoot, 'marx', 'notes/期中必背重点清单_四科.html',
-      '<h2>马克思主义</h2><p>剩余价值 商品二因素 劳动二重性 资本积累</p>')
+    seedUnit(studyDb, { id: 'u_marx_note', resourceId: 'r_marx_note', seq: 1, title: '期中必背清单', relPath: 'notes/期中必背重点清单_四科.md' })
+    putFile(vaultRoot, 'marx', 'notes/期中必背重点清单_四科.md',
+      '## 马克思主义\n\n剩余价值 商品二因素 劳动二重性 资本积累\n')
 
     // 废稿：文件在盘上，status=archived
     seedResource(studyDb, { id: 'r_draft', subjectId: 'physics', title: '旧版力学（废稿）', vaultRelDir: 'notes/旧版力学', status: 'archived' })
@@ -183,18 +184,24 @@ async function main() {
     check('builtAt 是 ISO 时间', /^\d{4}-\d{2}-\d{2}T/.test(String(status0.builtAt)), String(status0.builtAt))
 
     /* ───────────── ③ 同名文件不互相覆盖 ───────────── */
-    section('③ path 带学科前缀')
-    const noteRows = sdb.prepare("SELECT path, subject_id FROM doc WHERE title = '期中必背清单' ORDER BY subject_id").all()
+    section('③ 身份是 unit_id')
+    const noteRows = sdb.prepare("SELECT unit_id, subject_id FROM doc WHERE title = '期中必背清单' ORDER BY subject_id").all()
     eq('同名文件两行都在', noteRows.length, 2)
-    eq('path 带学科前缀',
-      noteRows.map((r) => r.path).sort(),
-      ['biochem/notes/期中必背重点清单_四科.html', 'marx/notes/期中必背重点清单_四科.html'])
+    eq('两行各绑自己的学科与 unit',
+      noteRows.map((r) => `${r.subject_id}/${r.unit_id}`),
+      ['biochem/u_chem_note', 'marx/u_marx_note'])
+    const sameRelPath = studyDb.prepare(
+      "SELECT COUNT(DISTINCT file_rel_path) AS n, COUNT(*) AS m FROM resource_units WHERE id IN ('u_chem_note','u_marx_note')",
+    ).get()
+    check('两份资料的 file_rel_path 完全相同（靠 unit_id 才不互相覆盖）',
+      Number(sameRelPath.n) === 1 && Number(sameRelPath.m) === 2,
+      JSON.stringify(sameRelPath))
     const chemOnly = searchDocs(sdb, { query: '氧化磷酸化', subjectId: 'biochem', limit: 5 })
     const marxOnly = searchDocs(sdb, { query: '剩余价值', subjectId: 'marx', limit: 5 })
     check('学科过滤：生物化学只回本科那篇',
-      chemOnly.hits.length === 1 && chemOnly.hits[0].subjectId === 'biochem', JSON.stringify(chemOnly.hits.map((h) => h.path)))
+      chemOnly.hits.length === 1 && chemOnly.hits[0].subjectId === 'biochem', JSON.stringify(chemOnly.hits.map((h) => h.unitId)))
     check('学科过滤：马原只回本科那篇',
-      marxOnly.hits.length === 1 && marxOnly.hits[0].subjectId === 'marx', JSON.stringify(marxOnly.hits.map((h) => h.path)))
+      marxOnly.hits.length === 1 && marxOnly.hits[0].subjectId === 'marx', JSON.stringify(marxOnly.hits.map((h) => h.unitId)))
 
     /* ───────────── ④ 倒排口径 ───────────── */
     section('④ 倒排口径')
@@ -203,8 +210,10 @@ async function main() {
       titleOnly.hits.some((h) => h.title.includes('9.1 单糖的结构')),
       titleOnly.hits.map((h) => h.title).join(' | '))
     const htmlHit = searchDocs(sdb, { query: '线粒体', limit: 5 })
-    check('HTML 走 toPlainText：标签不进索引、正文能搜到',
-      htmlHit.hits.length === 1 && !htmlHit.hits[0].snippet.includes('<p>'),
+    check('正文进索引：命中摘要干净（无标签残留）',
+      htmlHit.hits.length === 1
+        && htmlHit.hits[0].snippet.includes('线粒体')
+        && !/[<>]/.test(htmlHit.hits[0].snippet),
       htmlHit.hits[0]?.snippet ?? '(无)')
     const snip = searchDocs(sdb, { query: '变旋现象', limit: 5 }).hits[0]?.snippet ?? ''
     check('snippet 含命中词', snip.includes('变旋现象'), snip.slice(0, 60))
@@ -214,12 +223,12 @@ async function main() {
     section('⑤ BM25 数值（独立 SQL 复算）')
     {
       const totalDocs = Number(sdb.prepare('SELECT COUNT(*) AS n FROM doc').get().n)
-      const avgdl = Number(sdb.prepare('SELECT AVG(chars) AS a FROM doc').get().a)
+      const avgdl = Number(sdb.prepare('SELECT AVG(LENGTH(body_plain)) AS a FROM doc').get().a)
       // 注意：倒排的键是 bigram（`葡萄`），不是整词 `葡萄糖`——
       // 用整词去查 `post.g` 会得到 df=0，那是测试写错而不是索引错了。
       const term = '葡萄'
       const rows = sdb.prepare(
-        `SELECT p.doc AS doc, p.tf AS tf, d.chars AS dl FROM post p JOIN doc d ON d.id = p.doc WHERE p.g = ?`,
+        `SELECT p.doc AS doc, p.tf AS tf, LENGTH(d.body_plain) AS dl FROM post p JOIN doc d ON d.unit_id = p.doc WHERE p.g = ?`,
       ).all(term)
       const df = rows.length
       const idf = Math.log(1 + (totalDocs - df + 0.5) / (df + 0.5))
@@ -227,12 +236,13 @@ async function main() {
       for (const r of rows) {
         const tf = Number(r.tf)
         const dl = Number(r.dl)
-        expect.set(Number(r.doc), (idf * (tf * (BM25_K1 + 1))) / (tf + BM25_K1 * (1 - BM25_B + (BM25_B * dl) / avgdl)))
+        // 新 schema 的 post.doc 存的就是 unit_id（TEXT），不再是整数行号。
+        expect.set(String(r.doc), (idf * (tf * (BM25_K1 + 1))) / (tf + BM25_K1 * (1 - BM25_B + (BM25_B * dl) / avgdl)))
       }
       const got = searchDocs(sdb, { query: term, limit: 10 })
       let worst = 0
       for (const hit of got.hits) {
-        const want = expect.get(hit.docId)
+        const want = expect.get(hit.unitId)
         if (want === undefined) { worst = Infinity; break }
         worst = Math.max(worst, Math.abs(hit.score - Math.round(want * 1000) / 1000))
       }
@@ -296,7 +306,7 @@ async function main() {
       searchDocs(sdb, { query: '熵增原理', limit: 5 }).hits.length === 0,
       String(searchDocs(sdb, { query: '熵增原理', limit: 5 }).hits.length))
     check('post 也跟着清干净',
-      Number(sdb.prepare("SELECT COUNT(*) AS n FROM post WHERE doc NOT IN (SELECT id FROM doc)").get().n) === 0)
+      Number(sdb.prepare("SELECT COUNT(*) AS n FROM post WHERE doc NOT IN (SELECT unit_id FROM doc)").get().n) === 0)
     studyDb.prepare("UPDATE resources SET status = 'supplement' WHERE id = 'r_sup'").run()
 
     /* ───────────── ⑧ 放宽与空查询 ───────────── */
@@ -316,7 +326,7 @@ async function main() {
     buildIndex(studyDb, sdb, { dataDir, force: true })
     const queries = ['葡萄糖', '变旋现象', '单糖的结构', '线粒体', '量子纠缠', '糖苷键']
     const snapshot = queries.map((q) => searchDocs(sdb, { query: q, limit: 5 }))
-    const before = JSON.stringify(snapshot.map((r) => r.hits.map((h) => [h.docId, h.path, h.score, h.snippet])))
+    const before = JSON.stringify(snapshot.map((r) => r.hits.map((h) => [h.unitId, h.score, h.snippet])))
 
     sdb.close()
     sdb = null
@@ -332,7 +342,7 @@ async function main() {
 
     buildIndex(studyDb, sdb, { dataDir, force: true })
     const rebuilt = queries.map((q) => searchDocs(sdb, { query: q, limit: 5 }))
-    const after = JSON.stringify(rebuilt.map((r) => r.hits.map((h) => [h.docId, h.path, h.score, h.snippet])))
+    const after = JSON.stringify(rebuilt.map((r) => r.hits.map((h) => [h.unitId, h.score, h.snippet])))
     check('重建结果与删除前逐字节一致', before === after,
       before === after ? `${queries.length} 条查询全等` : '不一致')
 
@@ -389,7 +399,7 @@ async function main() {
         check('真实库增量全 skip', inc.skipped === inc.docs && inc.added === 0,
           `${inc.skipped}/${inc.docs} in ${inc.ms}ms`)
 
-        const samples = ['葡萄糖', '变旋现象', '马克思主义 剩余价值', 'SN1 SN2', '线粒体 氧化磷酸化', 'glucose', '熵增']
+        const samples = ['真实气体', '葡萄糖', '变旋现象', '马克思主义 剩余价值', 'SN1 SN2', '线粒体 氧化磷酸化', '熵增']
         let worst = 0
         const lines = []
         for (const q of samples) {

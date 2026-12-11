@@ -144,15 +144,18 @@ async function main() {
     const unitText = existsSync(unitAbs) ? readFileSync(unitAbs, 'utf8') : ''
     check('落盘文件含解析后的 Markdown', unitText.includes('# 第9章 糖类'))
 
-    const imgDir = join(vaultRoot, SUB, row.vault_rel_dir.split('/').join('\\'), 'images')
+    // v17 起图片进学科级资产池 `vault/<subject>/assets/<sha256>.<ext>`，
+    // 单元与 index 里一律写 `../assets/<sha>.<ext>` 相对引用（不再有 images/ 目录）。
+    const imgDir = join(vaultRoot, SUB, 'assets')
     const imgFiles = existsSync(imgDir) ? readdirSync(imgDir) : []
-    check('图片落进 vault/images/', imgFiles.includes('docx_image1.png'), imgFiles.join(','))
+    check('图片落进 vault/<subject>/assets/', imgFiles.some((f) => /^[a-f0-9]{64}\.png$/.test(f)), imgFiles.join(','))
     const indexPath = join(vaultRoot, SUB, row.vault_rel_dir.split('/').join('\\'), 'index.md')
     const indexText = existsSync(indexPath) ? readFileSync(indexPath, 'utf8') : ''
     check('index.md 有 unit 锚点', indexText.includes('<!-- unit:'))
-    const refs = [...indexText.matchAll(/\]\(images\/([^)]+)\)/g)].map((m) => m[1])
-    check('index.md 里的图片引用都能在 images/ 找到',
-      refs.length > 0 && refs.every((r) => imgFiles.includes(r)), refs.join(','))
+    const refs = [...indexText.matchAll(/\]\((?:(\.\.\/)+)assets\/([a-f0-9]{64}\.[a-z0-9]+)\)/g)].map((m) => m[2])
+    check('index.md 引用 ../assets/<sha>.<ext> 且文件都在资产池里',
+      refs.length > 0 && refs.every((r) => imgFiles.includes(r)) && !/\]\(images\//.test(indexText),
+      refs.join(','))
 
     /* ───────────── ③ 校验拒绝 ───────────── */
     section('③ 导入校验')
@@ -278,12 +281,18 @@ async function main() {
     const sdb = searchDb.openSearchDb(dataDir).db
     try {
       sdb.exec(`CREATE TABLE IF NOT EXISTS idx_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`)
-      sdb.prepare('INSERT INTO doc (path, subject_id, unit_id, title, chars, mtime, body) VALUES (?,?,?,?,?,?,?)')
-        .run('vault/biochem/notes/x/index.md', SUB, uIn, '第9章 糖类 单糖', 100, now, '葡萄糖 变旋现象 环状结构 单糖')
-      // 倒排也要一起灌：M4.2 的查询走 `post`，光有 `doc.body` 是查不到的。
-      const docId = Number(sdb.prepare('SELECT id FROM doc WHERE path = ?').get('vault/biochem/notes/x/index.md').id)
+      sdb.exec(searchMod.LEN_DDL)
+      // v5 的 `doc` 以 `unit_id` 为主键，不再有 `path/chars/id`；长度另存 `doc_len`。
+      const bodyText = '葡萄糖 变旋现象 环状结构 单糖'
+      sdb.prepare(`INSERT INTO doc
+          (unit_id, subject_id, resource_id, doc_role, status, title, content_sha256, body_plain, updated)
+          VALUES (?,?,?,?,?,?,?,?,?)`)
+        .run(uIn, SUB, 'r_x', 'notes', 'canonical', '第9章 糖类 单糖', 'h_x', bodyText, now)
+      sdb.prepare('INSERT INTO doc_len (unit_id, dl) VALUES (?,?) ON CONFLICT(unit_id) DO UPDATE SET dl = excluded.dl')
+        .run(uIn, bodyText.length)
+      // 倒排也要一起灌：M4.2 的查询走 `post`，光有 `doc.body_plain` 是查不到的。
       const ins = sdb.prepare('INSERT INTO post (g, doc, tf) VALUES (?,?,?)')
-      for (const [g, tf] of searchMod.termFreq('第9章 糖类 单糖\n葡萄糖 变旋现象 环状结构 单糖')) ins.run(g, docId, tf)
+      for (const [g, tf] of searchMod.termFreq(`第9章 糖类 单糖\n${bodyText}`)) ins.run(g, uIn, tf)
       sdb.prepare('INSERT INTO idx_meta (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
         .run('version', String(searchMod.INDEX_VERSION))
     } finally {
@@ -299,8 +308,8 @@ async function main() {
       const N = 1
       const df = 1
       const idf = Math.log(1 + (N - df + 0.5) / (df + 0.5))
-      const chars = 100
-      const avgdl = 100
+      const chars = '葡萄糖 变旋现象 环状结构 单糖'.length
+      const avgdl = chars
       const tfOf = (t) => searchMod.termFreq('第9章 糖类 单糖\n葡萄糖 变旋现象 环状结构 单糖').get(t)
       const tf = tfOf('变旋')
       const want = (idf * (tf * (searchMod.BM25_K1 + 1)))
