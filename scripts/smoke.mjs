@@ -200,7 +200,11 @@ try {
   const payload = JSON.parse(same.body)
   if (payload.greeting === 'hello selfstudy') ok('ping.greeting === "hello selfstudy"', '')
   else bad('ping.greeting === "hello selfstudy"', JSON.stringify(payload).slice(0, 200))
-  if (payload.dataDir === 'D:/dsh/selfstudy/data' || payload.dataDir === 'D:\\dsh\\selfstudy\\data') {
+  const expectDataDir = process.env.DSH_STUDY_EXPECT_DATADIR
+  const dirOk = expectDataDir
+    ? payload.dataDir === expectDataDir
+    : (payload.dataDir === 'D:/dsh/selfstudy/data' || payload.dataDir === 'D:\\dsh\\selfstudy\\data')
+  if (dirOk) {
     ok('ping.dataDir 指向 D 盘', payload.dataDir)
   } else {
     bad('ping.dataDir 指向 D 盘', `${payload.dataDir} (err=${payload.dataDirError})`)

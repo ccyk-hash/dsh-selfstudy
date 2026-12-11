@@ -18,11 +18,18 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: node scripts/verify-bundle.mjs
-      - run: node scripts/smoke.mjs
-      # 注：verify-fsrs / verify-migration / verify-export --real 依赖本地真实库，
+      - name: Configure temp dataDir for smoke test
+        run: |
+          mkdir -p "$HOME/.dsh/dsh-study" "${{ runner.temp }}/dsh-data"
+          printf '{"dataDir":"%s"}\n' "${{ runner.temp }}/dsh-data" > "$HOME/.dsh/dsh-study/config.json"
+      - name: Run smoke test
+        env:
+          DSH_STUDY_EXPECT_DATADIR: ${{ runner.temp }}/dsh-data
+        run: node scripts/smoke.mjs
+      # 注：verify-fsrs / verify-migration / verify-desk / verify-export --real 依赖本地真实库，
       # verify-import 依赖本地生成的 fixtures/*.pdf，均不在此自动门禁内。
       - run: |
-          for s in ai course phase mistakes exam agent stats search export desk; do
+          for s in ai course phase mistakes exam agent stats search export; do
             echo "::group::verify-$s"
             node "scripts/verify-$s.mjs"
             echo "::endgroup::"
