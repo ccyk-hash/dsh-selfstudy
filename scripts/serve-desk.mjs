@@ -53,6 +53,7 @@ import {
 } from '../lib/exam.js'
 import { buildStats, reviewTrend, TREND_DAYS } from '../lib/stats.js'
 import { buildIndex, indexStatus, searchDocs } from '../lib/search.js'
+import { EXPORT_FORMATS, exportCards } from '../lib/export.js'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -268,6 +269,33 @@ const server = createServer(async (req, res) => {
           subjectId: q.get('subject') ?? '', audit: q.get('audit') ?? '', q: q.get('q') ?? '',
           limit: Number(q.get('limit') ?? 50), offset: Number(q.get('offset') ?? 0),
         }))
+      }
+      if (route === 'export' && isRead) {
+        const payload = exportCards(db, {
+          format: (q.get('format') ?? 'csv').toLowerCase(),
+          subjectId: q.get('subject') ?? '',
+          audit: q.get('audit') ?? '',
+        })
+        if (payload.ok === false) return sendJson(res, 400, payload)
+        res.statusCode = 200
+        res.setHeader('content-type', payload.contentType)
+        res.setHeader('cache-control', 'no-store')
+        res.setHeader('content-disposition', `attachment; filename="${payload.filename}"`)
+        res.setHeader('content-length', Buffer.byteLength(payload.body))
+        res.end(payload.body)
+        return
+      }
+      if (route === 'export/status' && isRead) {
+        const row = db.prepare('SELECT COUNT(*) AS n FROM cards').get()
+        const per = db.prepare(
+          'SELECT subject_id AS id, COUNT(*) AS n FROM cards GROUP BY subject_id ORDER BY n DESC',
+        ).all()
+        return sendJson(res, 200, {
+          ok: true,
+          formats: EXPORT_FORMATS,
+          total: Number(row?.n ?? 0),
+          bySubject: per.map((r) => ({ id: String(r.id), n: Number(r.n) })),
+        })
       }
       if (route === 'audit' && req.method === 'POST') {
         return sendJson(res, 200, { ok: true, ...applyAudit(db, await readBody(req)) })

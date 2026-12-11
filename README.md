@@ -57,6 +57,27 @@ DeepSeek Harness（DSH）自学插件：分科金库、FSRS-5 复习流、错题
   单查询 2–21 ms（验收线 50 ms）。前端新增「检索」页：命中按 BM25 分数降序，
   词元 `<mark>` 高亮，可按「全部学科 / 当前学科」收窄，一键重建索引，
   点资料命中直接进阅读器、点卡片命中带词跳题库。
+- **M4.3 已完成（PC 端）**：数据逃生舱。`lib/export.js` 把整库导出成四种通用格式，
+  全部**纯 Host 侧**生成、与视口无关：`CSV`（UTF-8 BOM 让 Excel 不乱码，`\r\n` 行尾，
+  仅含 `,`/`"`/换行时加引号且 `"` 双写）、`Markdown`（每科一节、每卡 `### 正面` +
+  元信息行 + 背面原文）、`APKG`（手搓 Anki schema 11 的 `collection.anki2`，
+  学科 → 牌组 `1000000+i`，字段「正面 / 背面」，`latexPre` 开 MathJax，
+  note/card id 用 `nowMs+序号` 保证同毫秒不撞主键）、`.tex`（`ctexart` + `amsmath` +
+  `mhchem`，转义复用 `exam.js` 的 `escapeTexKeepMath`——只转文本段，`$..$` 原样）。
+  `lib/zip.js` 是零依赖 ZIP 编解码（UTF-8 名置 flag `0x0800`、CRC32 校验、
+  <64 字节强制 store 否则试 deflate 压不小就 store）；APKG 走临时目录落
+  `collection.anki2` 再打包，因为 `node:sqlite` 的 `DatabaseSync` 没有 `serialize`。
+  前端「今日」页新增四个导出按钮 + 学科范围下拉，概况行显示分科可导出数。
+  真库实测：916 张卡 → CSV 514KB（917 行）/ MD 318KB（916 节）/ TEX 334KB /
+  APKG 210KB（notes = cards = 916，无丢卡），`verify-export` 89 项全绿。
+  两处**静默丢内容**的缺陷已修：①` ```smiles ` 结构式围栏在 `.tex` 里转
+  `verbatim`、在 APKG 里转 `<pre class="smiles">`（否则反引号与 SMILES 字面量原样
+  漏进 LaTeX，`xelatex` 直接编不过）；②`.tex` 补 `\setmainfont{DejaVu Sans}`
+  （`ctexart` 默认 lmroman 缺 `α β ₂ ⇌ ① ✓` 等 48 类字形，TeX 只警告不报错，
+  PDF 照生成但化学式全是空白——验收里用 `xelatex` 真编译 + 查 `Missing character`
+  兜住）。
+  **移动端响应式与触控手势整体推迟到二期**，清单见
+  [`docs/ROADMAP-PHASE2.md`](docs/ROADMAP-PHASE2.md)。
 - 后续按 M4 分阶段推进，每阶段合并回 `main` 并打 Tag。
 
 ## 已知问题
@@ -78,9 +99,11 @@ dsh-selfstudy/
 │   ├── phase.js      # 阶段过滤（normal/midterm/final）与复习队列权重
 │   ├── backup.js     # study.db 每日滚动备份（同日幂等、保留 7 份）
 │   ├── images.js     # Ctrl+V 贴图落盘、去重、user_images/ 相对路径
-│   └── mistakes.js   # 错题本：四档错因、同章提醒、ai_note 缓存、一键转卡
+│   ├── mistakes.js   # 错题本：四档错因、同章提醒、ai_note 缓存、一键转卡
 │   ├── stats.js      # M4.1 统计聚合：跨科总览、单科诊断、趋势/环形/柱/横条四类数据
 │   ├── search.js     # M4.2 bigram 切词 + BM25 倒排：建索引、增量、检索、版本闸门
+│   ├── export.js     # M4.3 数据逃生舱：CSV / Markdown / APKG / .tex 四种格式
+│   ├── zip.js        # M4.3 零依赖 ZIP 编解码（UTF-8 名 / CRC32 / store+deflate）
 │   └── text.js       # HTML→纯文本与截断（建索引与讲义共用同一套规则）
 ├── web/index.html    # 单文件前端（经同源 iframe 加载，天然 CSS 隔离）
 ├── assets/
@@ -96,9 +119,10 @@ dsh-selfstudy/
     ├── verify-phase.mjs    # M3.1 阶段过滤与备份 27 项验收
     ├── verify-mistakes.mjs # M3.2 错题本 39 项验收
     ├── verify-exam.mjs     # M3.3 加权出卷与打印 48 项验收
-    ├── verify-agent.mjs    # M3.4 DOCX 导入 / dsh-tools / `/study` 命令 90 项验收
+    ├── verify-agent.mjs    # M3.4 DOCX 导入 / dsh-tools / `/study` 命令 91 项验收
     ├── verify-stats.mjs    # M4.1 统计口径 79 项验收（与独立 SQL 逐项比对）
     ├── verify-search.mjs   # M4.2 检索 61 项验收（切词/BM25 复算/增量/废稿/删库重建/延迟）
+    ├── verify-export.mjs   # M4.3 导出 82 项验收（--real 加跑真库共 89 项）
     ├── make-stats-demo.mjs # 造「有数据」的统计演示库（真库全待审，图表必然全空）
     ├── import-fixtures.mjs # 真实落盘导入（写 data/study.db 与 vault/）
     ├── serve-desk.mjs      # 本地夹具服务（不经 DSH 也能验收前端）
@@ -108,9 +132,11 @@ dsh-selfstudy/
     ├── ui-probe-m3c.mjs    # M3.3 界面验收（蓝图 / 出卷 / A4 打印 / 错题回流）
     ├── ui-probe-m4.mjs     # M4.1 界面验收（四图重绘 / 换 scope / 表口径 / 零报错）
     ├── ui-probe-m42.mjs    # M4.2 界面验收（检索页 / 高亮 / 范围切换 / 重建 / 跳转 / 零报错）
+    ├── ui-probe-m43.mjs    # M4.3 界面验收（四格式真下载 / BOM / APKG 签名 / 单科范围 / 零报错）
     ├── shot-m3.mjs         # M3.1 交付截图
     ├── shot-m4.mjs         # M4.1 交付截图（含 390px 移动端溢出检查）
-    └── shot-search.mjs     # M4.2 检索页交付截图
+    ├── shot-search.mjs     # M4.2 检索页交付截图
+    └── shot-export.mjs     # M4.3 数据逃生舱交付截图
 ```
 
 ## 夹具
@@ -149,6 +175,7 @@ node scripts/verify-exam.mjs      # M3.3：蓝图权重 / 题型配比 / 打印�
 node scripts/verify-agent.mjs     # M3.4：DOCX 解析入库 / 4 个 dsh-tools / `/study` 命令族
 node scripts/verify-stats.mjs     # M4.1：统计口径与独立 SQL 逐项比对
 node scripts/verify-search.mjs    # M4.2：切词 / BM25 复算 / 增量 / 废稿 / 删库重建 / 延迟
+node scripts/verify-export.mjs    # M4.3：ZIP 自证 / CSV BOM / APKG 结构 / 真编译（--real 加跑真实库）
 ```
 
 界面验收需要先起夹具服务（`node scripts/serve-desk.mjs --port 4199`），再：
@@ -159,6 +186,7 @@ node scripts/ui-probe-m3b.mjs --url http://127.0.0.1:4199/selfstudy/
 node scripts/ui-probe-m3c.mjs --url http://127.0.0.1:4199/selfstudy/ --out D:/tmp/ui-m3c
 node scripts/ui-probe-m4.mjs  --url http://127.0.0.1:4199/selfstudy/
 node scripts/ui-probe-m42.mjs --url http://127.0.0.1:4199/selfstudy/
+node scripts/ui-probe-m43.mjs --url http://127.0.0.1:4199/selfstudy/
 ```
 
 真库里 916 张卡全在 `pending`，统计页的图表必然全空（这是「没数据不说谎」）。

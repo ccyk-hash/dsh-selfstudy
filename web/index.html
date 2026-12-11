@@ -619,6 +619,24 @@
             <tbody id="backupRows"></tbody>
           </table>
         </div>
+
+        <h2>数据逃生舱</h2>
+        <p class="note">
+          把题库整体导出成通用格式：<b>CSV</b> 进 Excel、<b>Markdown</b> 进笔记、<b>APKG</b> 进 Anki、<b>.tex</b> 进 LaTeX。
+          导出是纯读取，不改动任何数据。
+        </p>
+        <div class="toolbar">
+          <button id="expCsv">导出 CSV</button>
+          <button id="expMd">导出 Markdown</button>
+          <button id="expApkg">导出 APKG</button>
+          <button id="expTex">导出 .tex</button>
+          <span class="spacer" style="flex: 1"></span>
+          <label class="field" style="margin: 0">
+            <span style="font-size: 12px">范围</span>
+            <select id="expScope"><option value="">全部学科</option></select>
+          </label>
+        </div>
+        <p class="note" id="expInfo">—</p>
       </section>
 
       <!-- 审核 -->
@@ -1496,6 +1514,68 @@
           <tr><td>${esc(b.stamp.slice(0, 4))}-${esc(b.stamp.slice(4, 6))}-${esc(b.stamp.slice(6, 8))}</td>
               <td class="mono">${esc(b.name)}</td>
               <td>${esc(humanBytes(b.bytes))}</td></tr>`).join('')
+      }
+
+      /* ── 数据逃生舱（M4.3）────────────────────────────────── */
+
+      /**
+       * 导出范围下拉：先「全部学科」，再逐科列出。只在科目变化时重建，
+       * 避免每次刷新都把用户刚选的范围打回全部。
+       */
+      function fillExportScope() {
+        const sel = $('expScope')
+        const keep = sel.value
+        sel.textContent = ''
+        const all = document.createElement('option')
+        all.value = ''
+        all.textContent = '全部学科'
+        sel.appendChild(all)
+        for (const s of state.subjects) {
+          const opt = document.createElement('option')
+          opt.value = s.id
+          opt.textContent = `${s.name}（${s.total}）`
+          sel.appendChild(opt)
+        }
+        sel.value = keep
+      }
+
+      async function loadExportPanel() {
+        fillExportScope()
+        try {
+          const data = await api('export/status')
+          const parts = data.bySubject
+            .filter((r) => r.n > 0)
+            .map((r) => {
+              const name = state.subjects.find((s) => s.id === r.id)?.name ?? r.id
+              return `${name} ${r.n}`
+            })
+          $('expInfo').textContent = data.total === 0
+            ? '题库为空，导出的文件只有表头。'
+            : `共 ${data.total} 张卡可导出：${parts.join(' · ')}`
+        } catch (error) {
+          $('expInfo').textContent = `读取导出概况失败：${error.message ?? error}`
+        }
+      }
+
+      /**
+       * 触发一次下载。
+       *
+       * 用 `<a download>` 而不是 `fetch` + Blob：二进制（APKG）走 Blob 需要
+       * 额外一次内存拷贝，而浏览器原生下载会直接落盘，还会把服务端给的
+       * `content-disposition` 文件名带过来。
+       */
+      function doExport(format) {
+        const base = API.replace(/\/api\/?$/, '')
+        const qs = new URLSearchParams({ format })
+        const subject = $('expScope').value
+        if (subject) qs.set('subject', subject)
+        const a = document.createElement('a')
+        a.href = `${base}/api/export?${qs.toString()}`
+        a.download = ''
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        toast(`已开始导出 ${format.toUpperCase()}`)
       }
 
       async function loadPreviews() {
@@ -3840,6 +3920,7 @@
         await loadSubjects()
         await loadDashboard()
         loadBackups().catch(() => {})
+        loadExportPanel().catch(() => {})
         if (state.tab === 'audit' || state.tab === 'review') await loadPreviews()
         if (state.tab === 'cards') await loadCardList()
         if (state.tab === 'syllabus') await loadSyllabus()
@@ -3891,6 +3972,10 @@
         loadStats().catch((e) => toast(e.message, true))
       })
       $('stRefresh').addEventListener('click', () => loadStats().catch((e) => toast(e.message, true)))
+      $('expCsv').addEventListener('click', () => doExport('csv'))
+      $('expMd').addEventListener('click', () => doExport('md'))
+      $('expApkg').addEventListener('click', () => doExport('apkg'))
+      $('expTex').addEventListener('click', () => doExport('tex'))
       $('seGo').addEventListener('click', () => runSearchPanel().catch((e) => toast(e.message, true)))
       $('seQuery').addEventListener('keydown', (e) => {
         if (e.key === 'Enter') runSearchPanel().catch((err) => toast(err.message, true))
