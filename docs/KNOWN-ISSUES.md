@@ -78,3 +78,74 @@ M3.3 修过一个衍生问题：`fact` 与 `term` 两类卡共 30 张的 `chap` 
 `resource_units` 才有 `file_rel_path`。M3.3 已改为运行时拼路径
 （`lib/exam.js` 的 `resourceAbsPath()`）绕过，但表结构本身仍未归一。
 若 M4 的全文检索要按 unit 建索引，建议届时统一成「两表都存 `file_rel_path`」。
+
+---
+
+## KI-4｜`cards.audit` 全库 916 张都是 `pending`，复习流从未启动
+
+**现象**
+
+`statsOverview` 与 `subjectDashboard` 读出来：9 个学科、916 张卡、
+`approved = 0`、`due = 0`、`mastered = 0`。所有统计图必然全空。
+
+**这不是 bug，是数据状态**
+
+审核闸门（`review_queue` 只返回 `audit='ok'`）按设计工作：一张都没审，
+就一张都不该进复习队列。统计页给出的结论是「6 个学科的卡片全部卡在待审」，
+与库内状态一致——**图表全空是诚实的结果，不是渲染失败**。
+
+**为什么登记在这里**
+
+M4.1 的验收要求「与 SQLite 聚合一致」，全空的库无法证明「有数据时画得对」。
+因此新增 `scripts/make-stats-demo.mjs` 造演示库来验收渲染，真库保持原样。
+若后续要让统计页在真实使用中有内容，需要人真正走一遍审核（916 张），
+属于**人工流程**，不是代码能代劳的。
+
+**附带影响**：`verify-stats.mjs` 用的是自建临时库，不依赖 `data/study.db`
+的审核进度，因此这条不影响门禁。
+
+---
+
+## KI-5｜统计口径与「今日」页的到期数需长期保持同源
+
+M4.1 把到期数算成「`phasePolicy` 过滤后的到期卡」，与「今日」页角标同源。
+两处若有一处偷懒用裸 SQL（`audit='ok' AND due<=now`），冲刺阶段就会出现
+「统计页写 40、点进复习队列只有 3 张」的错觉。
+
+`verify-stats.mjs` 的 ③ 组专门守这条：`bio(final)` 到期必须是 2（排除
+`weight=0` 的 1 张），切回 `normal` 必须是 3。后续任何改动若绕过
+`phasePolicy`，这组会红。
+
+---
+
+## KI-6｜`search_index.db` 的 `doc.path` 是 UNIQUE，但原始 `file_rel_path` 不唯一
+
+**现象**
+
+`data/search_index.db` 的 `doc` 表由 legacy 建，`path TEXT UNIQUE`。而
+`resource_units.file_rel_path` 是**相对学科目录**的路径，同一个文件名在多个学科下
+真实存在：
+
+```
+biochem/notes/期中必背重点清单_四科.html
+marx/notes/期中必背重点清单_四科.html
+organic/notes/期中必背重点清单_四科.html
+physics_up/notes/期中必背重点清单_四科.html
+```
+
+M4.2 若照 legacy 直接写 `file_rel_path`，第二篇起全部撞 UNIQUE，索引只留一篇
+却标 `docs=194`——检索结果静默缺 3/4。
+
+**M4.2 的处理（已落地，不是遗留 bug）**
+
+`lib/search.js` 的 `buildIndex()` 一律写成 `${subject_id}/${file_rel_path}`，
+`verify-search.mjs` 的 ③ 组用两学科同名文件守这条。这是**绕开**而不是**修表**：
+`doc` 表结构仍与 legacy 一致（不能改，M1 迁移验收要求形状不变）。
+
+**为什么仍登记**
+
+表语义与数据语义不一致这件事本身没解决。若后续要按 `path` 反查学科
+（例如「打开这篇的原文」），必须记得先 split 掉第一段。彻底归一需要改
+`doc` 表加 `subject_id` 列，属于结构变更，等统一治理。
+
+---
