@@ -32,6 +32,7 @@ const bad = (name, detail = '') => { results.push({ pass: false, name, detail })
 const section = (title) => { if (!QUIET) console.log(`\n${title}`) }
 
 const examLib = await import(pathToFileURL(join(ROOT, 'lib/exam.js')).href)
+const minerLib = await import(pathToFileURL(join(ROOT, 'lib/syllabus-miner.js')).href)
 const mistakesLib = await import(pathToFileURL(join(ROOT, 'lib/mistakes.js')).href)
 const { openStudyDb } = await import(pathToFileURL(join(ROOT, 'lib/db.js')).href)
 
@@ -452,6 +453,37 @@ section('⑪ 真题题型倾斜')
 }
 
 /* ───────────────── 收尾 ───────────────── */
+/* ─────────────── ⑫ chapter_hint：课件并入教材章桶 ─────────────── */
+
+section('⑫ chapter_hint 让课件进入蓝图章桶')
+{
+  db.prepare(`INSERT INTO resources (id, subject_id, doc_role, title, source_format, source_path,
+    file_hash, file_size, page_offset, vault_rel_dir, status, version, created, updated)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run('res_deck', SUB, 'slides', '糖类课件', 'md', 'C:/fixtures/deck.md', 'hd', 100, 0, 'slides/res_deck', 'canonical', 1, T, T)
+  db.prepare(`INSERT INTO resource_units (id, resource_id, seq, unit_type, title, char_count,
+    file_rel_path, page_start, page_end, content_sha256, updated)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+    .run('unit_deck1', 'res_deck', 1, 'chapter', '1、手性', 400, 'slides/res_deck/0001_1、手性.md', 1, 1, 'sha_d1', T)
+
+  const before = examLib.buildBlueprint(db, { subjectId: SUB, phase: 'final', total: 20 })
+  const deckBefore = before.sections.find((sec) => sec.units.some((u) => u.id === 'unit_deck1'))
+  if (deckBefore && deckBefore.chapter !== '第9章_糖类') {
+    ok('未配 hint 时课件不进教材章桶', `落在 ${JSON.stringify(deckBefore.chapter)}`)
+  } else bad('未配 hint 时课件不进教材章桶', JSON.stringify(deckBefore?.chapter))
+
+  minerLib.setResourceChapterHint(db, { resourceId: 'res_deck', chapterHint: 'ch09' })
+  const after = examLib.buildBlueprint(db, { subjectId: SUB, phase: 'final', total: 20 })
+  const deckAfter = after.sections.find((sec) => sec.units.some((u) => u.id === 'unit_deck1'))
+  if (deckAfter && deckAfter.chapter === '第9章_糖类') {
+    ok('配 hint=ch09 后课件并入「第9章_糖类」桶', `units=${deckAfter.units.length}`)
+  } else bad('配 hint=ch09 后课件并入「第9章_糖类」桶', JSON.stringify(deckAfter?.chapter))
+
+  // 章名沿用教材原有后缀：可见行为（章名）不因这次接入而漂移。
+  if (examLib.chapterOf('第9章_糖类 · 绪论') === '第9章_糖类') ok('chapterOf 口径未变')
+  else bad('chapterOf 口径未变')
+}
+
 // Windows 上未关闭的 sqlite 句柄会让临时目录删不掉（EPERM），先关库再清理。
 try { db.close() } catch { /* 已关闭 */ }
 rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })

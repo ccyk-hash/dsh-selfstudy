@@ -335,11 +335,82 @@ async function loadCardList() {
 
 /* ── 资料：金库浏览 / 单元阅读 / 导入 ──────────────────── */
 
+/** 章归属下拉：`ch01..ch30` + 绪论/附录/跨章；选完立刻写 `manual` 真源。 */
+const CHAPTER_OPTIONS = [
+  { value: '', label: '未指定' },
+  { value: 'ch00', label: '绪论' },
+  ...Array.from({ length: 30 }, (_, i) => ({ value: `ch${String(i + 1).padStart(2, '0')}`, label: `第 ${i + 1} 章` })),
+  { value: 'appendix', label: '附录' },
+  { value: 'multi', label: '跨章综合（不归单章）' },
+]
+
+function mountChapterHint() {
+  const sel = $('resChapterHint')
+  if (!sel || sel.dataset.mounted === '1') return
+  sel.dataset.mounted = '1'
+  for (const opt of CHAPTER_OPTIONS) {
+    const el = document.createElement('option')
+    el.value = opt.value
+    el.textContent = opt.label
+    sel.appendChild(el)
+  }
+  sel.addEventListener('change', async () => {
+    const res = state_docs.current
+    if (!res) return
+    try {
+      const saved = await api('resources/chapter-hint', {
+        method: 'POST',
+        body: { resourceId: res.id, chapterHint: sel.value },
+      })
+      res.chapterHint = saved.chapterHint
+      res.chapterHintSource = saved.chapterHintSource
+      $('impLog').textContent = saved.chapterHint
+        ? `「${res.title}」→ ${saved.chapterHint}（人工）`
+        : `「${res.title}」章归属已清空`
+      await loadResources()
+    } catch (err) {
+      $('impLog').textContent = `章归属保存失败：${err.message}`
+    }
+  })
+
+  const btn = $('resAutoChapter')
+  if (btn) {
+    btn.addEventListener('click', async () => {
+      if (!state.subjectId) return
+      btn.disabled = true
+      try {
+        const preview = await api('syllabus/suggest-chapters', {
+          method: 'POST',
+          body: { subjectId: state.subjectId, dryRun: true },
+        })
+        const hits = preview.updated ?? []
+        if (hits.length === 0) {
+          $('impLog').textContent = `本地匹配未命中（扫描 ${preview.scanned} 份；多义/无匹配已跳过）`
+          return
+        }
+        const lines = hits.map((h) => `· ${h.title} → ${h.chapterHint}（对齐「${h.matched}」）`).join('\n')
+        if (!window.confirm(`本地匹配出 ${hits.length} 份可归章：\n${lines}\n\n写入为「自动」，人工指定永不被覆盖。`)) return
+        const applied = await api('syllabus/suggest-chapters', {
+          method: 'POST',
+          body: { subjectId: state.subjectId },
+        })
+        $('impLog').textContent = `已写入 ${applied.updated?.length ?? 0} 份章归属（自动）`
+        await loadResources()
+      } catch (err) {
+        $('impLog').textContent = `自动匹配失败：${err.message}`
+      } finally {
+        btn.disabled = false
+      }
+    })
+  }
+}
+
 const state_docs = { resources: [], current: null, units: [] }
 const ROLE_LABEL = { textbook: '教材', slides: '课件', notes: '笔记', exam_sample: '样卷' }
 
 async function loadResources() {
   if (!state.subjectId) return
+  mountChapterHint()
   const archived = $('resArchived').checked ? '&archived=1' : ''
   const data = await api(`resources?subject=${encodeURIComponent(state.subjectId)}${archived}`)
   state_docs.resources = data.resources
@@ -374,6 +445,8 @@ async function selectResource(resource) {
     li.setAttribute('aria-selected', String(li.dataset.id === resource.id))
   }
   $('unitHead').textContent = `${resource.title} · v${resource.version} · ${resource.units} 单元`
+  const hintSel = $('resChapterHint')
+  if (hintSel) hintSel.value = resource.chapterHint ?? ''
   const data = await api(`resource-units?resource=${encodeURIComponent(resource.id)}`)
   state_docs.units = data.units
   const list = $('unitList')

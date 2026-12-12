@@ -638,3 +638,15 @@ figure.shot figcaption { font-size: 11.5px; color: var(--muted); margin-top: 4px
   .drow { grid-template-columns: auto minmax(0, 1fr) auto; }
   .modal .sheet.sy-sheet { width: 100%; }
 }
+
+/* 资料页「章归属」下拉与自动匹配按钮（M5.1 Q4）：表头里不换行、不挤爆。 */
+#panel-docs .pane > header { flex-wrap: nowrap; }
+#panel-docs .pane > header label.note {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+#resChapterHint { max-width: 148px; }
+#resAutoChapter { white-space: nowrap; }

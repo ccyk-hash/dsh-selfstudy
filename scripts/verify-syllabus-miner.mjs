@@ -622,6 +622,84 @@ if (!/\bfetch\s*\(/.test(source) && !/from '\.\/ai\.js'/.test(source) && !/https
   ok('源码零网络/零 LLM 依赖')
 } else bad('源码零网络/零 LLM 依赖')
 
+/* ─────────────────── ②-c chapter_hint：真源 / 自动匹配 / multi ─────────────────── */
+
+section('②-c chapter_hint 六级兜底与自动匹配')
+{
+  const env = makeEnv('hint')
+  addSubject(env, 'sub_h', '生物化学')
+
+  // 教材：带显式章名的单元（用来建「标准章名」表）
+  const tbDir = addResource(env, { id: 'r_tb', subjectId: 'sub_h', docRole: 'textbook', title: '生物化学教材' })
+  addUnit(env, {
+    subjectId: 'sub_h', resourceId: 'r_tb', vaultRelDir: tbDir,
+    units: [
+      { id: 'u_tb9', seq: 1, title: '第9章_糖类', file: '0001_第9章_糖类.md', body: '# 糖类\n' + '糖类结构与性质。'.repeat(30) },
+      { id: 'u_tb5', seq: 2, title: '第5章_糖代谢', file: '0002_第5章_糖代谢.md', body: '# 糖代谢\n' + '糖代谢通路。'.repeat(30) },
+    ],
+  })
+
+  // 课件：标题不带章，单元名也是「1、概念」这类节序号
+  const slDir = addResource(env, { id: 'r_sl', subjectId: 'sub_h', docRole: 'slides', title: '糖类课件' })
+  addUnit(env, {
+    subjectId: 'sub_h', resourceId: 'r_sl', vaultRelDir: slDir,
+    units: [{ id: 'u_sl1', seq: 1, title: '1、手性', file: '0002_1._手性.md', body: '# 手性\n' + '手性碳与旋光。'.repeat(30) }],
+  })
+
+  const anchorOf = (resourceId) =>
+    env.db.prepare('SELECT id, title, vault_rel_dir, chapter_hint, chapter_hint_source FROM resources WHERE id = ?').get(resourceId)
+
+  // ① 显式 hint 覆盖 misc
+  miner.setResourceChapterHint(env.db, { resourceId: 'r_sl', chapterHint: '第9章' })
+  const slAnchor = anchorOf('r_sl')
+  // 写入后重取：`setResourceChapterHint` 会同时改 hint 与 source。
+  const unitSl = env.db.prepare('SELECT * FROM resource_units WHERE id = ?').get('u_sl1')
+  const r1 = miner.resolveChapterKey(unitSl, {
+    title: slAnchor.title, vaultRelDir: slAnchor.vault_rel_dir, chapterHint: slAnchor.chapter_hint,
+  })
+  if (r1.chapterKey === 'ch09' && r1.chapterSource === 'resource_hint') ok('显式 chapter_hint 覆盖 misc', JSON.stringify(r1))
+  else bad('显式 chapter_hint 覆盖 misc', JSON.stringify(r1))
+  if (slAnchor.chapter_hint_source === 'manual') ok('人工写入标 manual')
+  else bad('人工写入标 manual', slAnchor.chapter_hint_source)
+
+  // ② multi 不参与；unit.title 仍最高优
+  miner.setResourceChapterHint(env.db, { resourceId: 'r_tb', chapterHint: 'multi' })
+  const tbAnchor = anchorOf('r_tb')
+  const unitTb5 = env.db.prepare('SELECT * FROM resource_units WHERE id = ?').get('u_tb5')
+  const r2 = miner.resolveChapterKey(unitTb5, {
+    title: tbAnchor.title, vaultRelDir: tbAnchor.vault_rel_dir, chapterHint: tbAnchor.chapter_hint,
+  })
+  if (r2.chapterKey === 'ch05' && r2.chapterSource === 'unit_title') ok('multi 资源内 unit.title 仍最高优', JSON.stringify(r2))
+  else bad('multi 资源内 unit.title 仍最高优', JSON.stringify(r2))
+
+  const r3 = miner.resolveChapterKey({ title: '1、概念', file_rel_path: 'x/0001_1、概念.md' }, {
+    title: tbAnchor.title, chapterHint: 'multi',
+  })
+  if (r3.chapterKey === 'misc') ok('multi 不被当成某章', JSON.stringify(r3))
+  else bad('multi 不被当成某章', JSON.stringify(r3))
+
+  // ③ 自动匹配：离线本地标题匹配 → auto；manual 永不被覆盖
+  miner.setResourceChapterHint(env.db, { resourceId: 'r_sl', chapterHint: '' })
+  env.db.prepare('UPDATE resources SET chapter_hint = ?, chapter_hint_source = ? WHERE id = ?').run('', '', 'r_sl')
+  const sug = miner.suggestResourceChapterHints(env.db, { subjectId: 'sub_h' })
+  const slRow = anchorOf('r_sl')
+  if (sug.updated.some((u) => u.resourceId === 'r_sl' && u.chapterHint === 'ch09') &&
+      slRow.chapter_hint === 'ch09' && slRow.chapter_hint_source === 'auto') {
+    ok('离线自动匹配「糖类课件 → ch09」并标 auto')
+  } else bad('离线自动匹配「糖类课件 → ch09」并标 auto', JSON.stringify({ sug, hint: slRow.chapter_hint }))
+
+  miner.setResourceChapterHint(env.db, { resourceId: 'r_sl', chapterHint: 'ch05' })
+  miner.suggestResourceChapterHints(env.db, { subjectId: 'sub_h' })
+  const slRow2 = anchorOf('r_sl')
+  if (slRow2.chapter_hint === 'ch05' && slRow2.chapter_hint_source === 'manual') {
+    ok('manual 真源不被自动匹配覆盖')
+  } else bad('manual 真源不被自动匹配覆盖', JSON.stringify(slRow2))
+
+  if (sug.dryRun === false && sug.llmUsed === false) ok('自动匹配默认离线、非 dryRun')
+  else bad('自动匹配默认离线、非 dryRun', JSON.stringify({ dryRun: sug.dryRun, llmUsed: sug.llmUsed }))
+  env.db.close()
+}
+
 /* ───────────────────────── ⑨ 真库抽检（--real，可选） ───────────────────────── */
 
 if (process.argv.includes('--real')) {

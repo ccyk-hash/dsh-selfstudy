@@ -43,7 +43,8 @@ export default `      <section id="panel-docs" hidden>
               <header>
                 金库
                 <span class="spacer" style="flex: 1"></span>
-                <label class="note" style="display: flex; gap: 5px; align-items: center">
+                <button id="resAutoChapter" title="按标题与教材章名做本地匹配，给课件补章归属">自动匹配章</button>
+                <label class="note" style="display: flex; gap: 5px; align-items: center; margin-left: 8px">
                   <input type="checkbox" id="resArchived" /> 含归档
                 </label>
               </header>
@@ -55,6 +56,12 @@ export default `      <section id="panel-docs" hidden>
             <header>
               <span id="unitHead">单元</span>
               <span class="spacer" style="flex: 1"></span>
+              <label class="note" style="display: flex; gap: 5px; align-items: center">
+                章归属
+                <select id="resChapterHint" title="这份资料属于哪一章（考纲据此归并课件单元）">
+                  <option value="">未指定</option>
+                </select>
+              </label>
               <button id="unitRepair" title="按内容哈希扫描并修复断链指针">修复断链</button>
             </header>
             <div class="body">

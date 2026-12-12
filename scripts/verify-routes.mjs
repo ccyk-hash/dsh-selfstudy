@@ -127,6 +127,24 @@ try {
     const noSubject = await get('syllabus/sources')
     if (noSubject.status === 400) ok('缺 subject 时 400')
     else bad('缺 subject 时 400', `${noSubject.status}`)
+
+    // 章归属：自动建议（dryRun 不落库）+ 人工写入 + manual 保护
+    const suggest = await post('syllabus/suggest-chapters', { subjectId: subject, dryRun: true })
+    if (suggest.status === 200 && Array.isArray(suggest.body?.updated) && suggest.body?.dryRun === true) {
+      ok('suggest-chapters dryRun 返回建议不落库', `扫描 ${suggest.body.scanned}，建议 ${suggest.body.updated.length}`)
+    } else bad('suggest-chapters dryRun 返回建议不落库', `${suggest.status} ${JSON.stringify(suggest.body)?.slice(0, 200)}`)
+
+    const target = (await get(`syllabus/sources?subject=${subject}`)).body?.sources?.[0]
+    if (target?.id) {
+      const set = await post('resources/chapter-hint', { resourceId: target.id, chapterHint: 'ch03' })
+      if (set.status === 200 && set.body?.chapterHint === 'ch03' && set.body?.chapterHintSource === 'manual') {
+        ok('POST resources/chapter-hint 写 manual 真源')
+      } else bad('POST resources/chapter-hint 写 manual 真源', `${set.status} ${JSON.stringify(set.body)}`)
+
+      const badHint = await post('resources/chapter-hint', { resourceId: 'res_not_exist', chapterHint: 'ch03' })
+      if (badHint.status === 404) ok('未知资源 → 404')
+      else bad('未知资源 → 404', `${badHint.status}`)
+    } else bad('POST resources/chapter-hint 写 manual 真源', '没有可测资源')
   }
 
   console.log('\n③ ai/weights/draft')

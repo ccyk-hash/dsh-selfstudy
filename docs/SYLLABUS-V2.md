@@ -156,12 +156,57 @@ unit.title → unit.file_rel_path（文件名 + 直接父目录，由内向外�
 > 因此 `--real` 的断言用真实可达的阈值（`slidesOk ≥ 60 且 ratio ≥ 0.1`），
 > 而不是理想中的 80%。
 
-## 9. 未决
+## 9. 资料章归属：`chapter_hint` + 自动匹配（2026-12-12）
 
-- **课件章归属上限**：要让 643 条 slides 全部归章，需要在 `resources` 上加显式列
-  （如 `chapter_hint`）并在资料页给 UI 设置，或做 deck 标题 ↔ 教材章标题的语义匹配。
-  前者确定、可审，后者要调用 LLM。等用户裁决。
-- `lib/exam.js: chapterSnapshot` 仍用自带的 `chapterOf(unit.title)` 分章，课件仍落「未分章」桶；
-  要和 miner 的 `chapterKey` 打通会改变蓝图章名与题量分配（可见行为变更），待裁决。
-- `evidence_json` 里的 `questionTypes` 目前只从样卷正文标记抽；若样卷是纯文字（无 `【题型】`），
-  退化为空数组而不是猜。
+§8 的五级兜底解决不了「课件标题里根本没有章号」的那部分资料。这一节是它的补口。
+
+**数据层**：`resources` 两个新列（沿用 `ensureStudyColumns` 的 ALTER 惯例，零表重建）
+
+| 列 | 取值 | 说明 |
+|---|---|---|
+| `chapter_hint` | `''` / `chNN` / `appendix` / `multi` | `multi` = 跨章综合资料（如多章样卷），**不参与**资源级归章 |
+| `chapter_hint_source` | `''` / `manual` / `auto` | 铁律：`manual` 永不被 `auto` 覆盖 |
+
+**识别顺序升级为六级**：
+
+```
+unit.title → unit.file_rel_path → resource.chapter_hint
+           → resource.title → resource.vault_rel_dir → 'misc'
+```
+
+`chapter_hint` 排在 `resource.title` 之前：单元自身带章最高优（整书切片里的一章），
+单元不带章时才采信用户/自动给的资料级章，最后才是模糊猜测。
+
+**自动匹配**（`suggestResourceChapterHints`，纯本地、离线可用）：
+
+1. 用同科带显式章名的单元标题建「标准章名」表（教材 > 笔记 > 课件）；
+2. 把候选资料标题剥掉角色噪声词（`课件|讲义|PPT|复习|第X部分|全N章`…）；
+3. 与标准章名做**双向包含**匹配，**唯一命中**才写 `auto`；多义/无匹配一律留空（宁可空也不猜）；
+4. 标题本身已带章的资料跳过——它在 `resource_title` 一级就能解析，写 hint 反而会钉死；
+5. `manual` 行直接跳过。
+
+实测（真库只读副本，写入后重跑挖掘）：
+
+| 学科 | 自动写入 | slides 非 misc（前 → 后） |
+|---|---|---|
+| 生物化学 | 1（脂质课件→ch10） | 83/643（12.9%）→ **177/643（27.5%）** |
+| 有机化学 | 4（二烯烃/卤代烃/烷烃/立体化学） | 189/453（41.7%）→ **337/453（74.4%）** |
+
+**接口与 UI**
+
+- `POST api/resources/chapter-hint` `{ resourceId, chapterHint }` —— 人工真源，未知资料 404；
+- `POST api/syllabus/suggest-chapters` `{ subjectId, dryRun? }` —— 建议（`dryRun` 不落库）；
+- 资料页：单元面板头部「章归属」下拉（未指定 / 绪论 / 第1–30章 / 附录 / 跨章综合），
+  金库头部「自动匹配章」按钮（先 `dryRun` 预览再确认写入）。
+
+**出卷侧接通（Q3）**：`lib/exam.js` 的 `chapterSnapshot` 改走 `resolveChapterKey`，
+章名由 `buildChapterLabelMap()` 从同科带章单元标题生成（教材优先，保留原后缀，
+所以「第9章_糖类」这类既有章名 100% 不变）；`chapterOf()` 签名与行为保持原样，
+`misc` 单元仍回退 `chapterOf()`。效果：课件配好章后会并入教材章桶参与配额，
+考纲 → 出卷的最后一公里接通了。
+
+## 10. 未决
+
+- 自动匹配只做「标题双向包含」，不做语义跳跃（`手性 → 立体化学` 这类要 LLM）。
+  当前刻意保持离线一致：宁可留给用户点一下，也不引入不可复现的猜测。
+- `evidence_json.questionTypes` 只从样卷正文标记抽；纯文字样卷退化为空数组而不是猜。

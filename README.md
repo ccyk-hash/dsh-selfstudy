@@ -144,7 +144,7 @@ dsh-selfstudy/
     ├── verify-stats.mjs    # M4.1 统计口径 79 项验收（与独立 SQL 逐项比对）
     ├── verify-search.mjs   # M4.2 检索 61 项验收（切词/BM25 复算/增量/废稿/删库重建/延迟）
     ├── verify-export.mjs   # M4.3 导出 82 项验收（--real 加跑真库共 89 项）
-    ├── verify-syllabus-miner.mjs # M5.1 挖矿规则 47 项验收（零 LLM、零网络）
+    ├── verify-syllabus-miner.mjs # M5.1 挖矿规则 54 项验收（零 LLM、零网络）
     ├── verify-syllabus-e2e.mjs   # M5.1 合成语料端到端 40 项（进 CI，<1s）
     ├── verify-routes.mjs         # M5.1 路由 16 项（真 HTTP 打 serve-desk）
     ├── make-stats-demo.mjs # 造「有数据」的统计演示库（真库全待审，图表必然全空）
