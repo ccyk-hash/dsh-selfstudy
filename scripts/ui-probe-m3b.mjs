@@ -148,7 +148,6 @@ try {
   // 先在 UI 里删干净，让这一轮从确定状态起跑。
   const cleaned = await evaluate(`(async () => {
     const sleep = (ms) => new Promise(r => setTimeout(r, ms))
-    window.confirm = () => true
     document.querySelector('#tabs button[data-tab="mistakes"]').click()
     await sleep(1200)
     let removed = 0
@@ -157,6 +156,8 @@ try {
         .find(r => /探针/.test(r.textContent))
       if (!row) break
       row.querySelector('[data-act="del"]').click()
+      await sleep(200)
+      document.getElementById('cmConfirmOk')?.click()
       await sleep(900)
       removed += 1
     }
@@ -356,9 +357,10 @@ try {
   // ── 9. 删除错题，卡片留下 ─────────────────────────────────────
   const deleted = await evaluate(`(async () => {
     const sleep = (ms) => new Promise(r => setTimeout(r, ms))
-    window.confirm = () => true
     const row = [...document.querySelectorAll('#mkList .mrow')].find(r => /探针1改/.test(r.textContent))
     row.querySelector('[data-act="del"]').click()
+    await sleep(200)
+    document.getElementById('cmConfirmOk')?.click()
     await sleep(1400)
     const rows = [...document.querySelectorAll('#mkList .mrow')]
     return {

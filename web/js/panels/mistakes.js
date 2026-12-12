@@ -49,7 +49,7 @@ export default `      <section id="panel-mistakes" hidden>
               </header>
               <div class="body">
                 <div id="mkErrBars"></div>
-                <div class="empty" id="mkNoStat">还没有错题</div>
+                <div class="empty" id="mkNoStat">还没有错题：复习时打「重来/困难」会自动收进来</div>
               </div>
             </div>
           </div>
@@ -62,7 +62,10 @@ export default `      <section id="panel-mistakes" hidden>
             </header>
             <div class="body">
               <div class="toolbar" style="margin-bottom: 10px">
-                <input type="search" id="mkSearch" placeholder="搜题干/答案…" style="min-width: 180px" />
+                <div class="search-wrap">
+                  <input type="search" id="mkSearch" placeholder="搜题干/答案…" />
+                  <button type="button" class="search-clear" id="mkClear" aria-label="清空搜索词" hidden>×</button>
+                </div>
                 <select id="mkFilterChap"><option value="">全部章节</option></select>
                 <select id="mkFilterErr"><option value="">全部错因</option></select>
                 <button id="mkSearchBtn">筛选</button>

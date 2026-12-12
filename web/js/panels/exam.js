@@ -61,7 +61,7 @@ export default `      <section id="panel-exam" hidden>
             </header>
             <div class="body">
               <div id="exList"></div>
-              <div class="empty" id="exEmpty">这个学科还没有出过卷子</div>
+              <div class="empty" id="exEmpty">这个学科还没有出过卷子：左边设定题量后点「生成试卷」</div>
             </div>
           </div>
         </div>

@@ -32,7 +32,7 @@ export default `      <section id="panel-study" hidden>
               <span class="pill" id="lesPill" hidden></span>
             </header>
             <div class="body">
-              <div class="empty" id="lesEmpty">左侧选一个单元开始自学</div>
+              <div class="empty" id="lesEmpty">左侧选一个单元开始自学；没有单元就先到「资料」导入课件</div>
 
               <div id="lesWrap" hidden>
                 <div class="toolbar" style="margin: 0 0 10px">
@@ -46,21 +46,25 @@ export default `      <section id="panel-study" hidden>
                 <div class="lesbody" id="lesBody" hidden></div>
                 <div class="reader" id="lesOriginBox" hidden></div>
 
-                <div class="pane" style="margin-top: 14px">
-                  <header>追问（??? 表示接着讲）</header>
-                  <div class="body">
+                <div class="lestools">
+                  <div class="seg" id="lesToolTabs" role="tablist" aria-label="讲义工具">
+                    <button type="button" role="tab" data-tool="ask" aria-pressed="false">AI 追问</button>
+                    <button type="button" role="tab" data-tool="feyn" aria-pressed="false">费曼自测</button>
+                    <button type="button" role="tab" data-tool="man" aria-pressed="false">手动出卡</button>
+                    <button type="button" role="tab" data-tool="none" id="lesToolsHide" aria-pressed="true" hidden>收起</button>
+                  </div>
+
+                  <div class="toolbox" id="toolAsk" role="tabpanel" hidden>
+                    <p class="note" style="margin: 0 0 8px">追问（<b>???</b> 表示接着讲）</p>
                     <textarea id="lesQ" rows="2" placeholder="??? 接着讲 / 这里为什么成立？"></textarea>
                     <div class="toolbar" style="margin: 8px 0 0">
                       <button class="primary" id="lesAsk">提问</button>
                       <span class="note" id="lesAskHint">讲义会追加「追讲」小节</span>
                     </div>
                   </div>
-                </div>
 
-                <div class="pane" style="margin-top: 14px">
-                  <header>费曼自测</header>
-                  <div class="body">
-                    <p class="note" style="margin-top: 0">合上讲义，用自己的话讲一遍。AI 会按 0–5 档评分并指出漏洞。</p>
+                  <div class="toolbox" id="toolFeyn" role="tabpanel" hidden>
+                    <p class="note" style="margin: 0 0 8px">合上讲义，用自己的话讲一遍。AI 会按 0–5 档评分并指出漏洞。</p>
                     <textarea id="lesNote" rows="4" placeholder="我认为这一节的因果是……"></textarea>
                     <div class="toolbar" style="margin: 8px 0 0">
                       <label class="field" style="margin: 0">
@@ -78,15 +82,9 @@ export default `      <section id="panel-study" hidden>
                     </div>
                     <div class="lesfeyn" id="lesFeynOut" hidden></div>
                   </div>
-                </div>
 
-                <div class="pane" style="margin-top: 14px">
-                  <header>
-                    手动出卡
-                    <span class="spacer" style="flex: 1"></span>
-                    <span class="note">离线也能用，卡进审核队列</span>
-                  </header>
-                  <div class="body">
+                  <div class="toolbox" id="toolMan" role="tabpanel" hidden>
+                    <p class="note" style="margin: 0 0 8px">离线也能用，卡进审核队列。</p>
                     <label class="field wide"><span>正面</span><input id="manFront" type="text" placeholder="问什么" /></label>
                     <label class="field wide" style="margin-top: 8px"><span>背面</span><textarea id="manBack" rows="3" placeholder="答什么"></textarea></label>
                     <div class="toolbar" style="margin: 8px 0 0">

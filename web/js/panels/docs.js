@@ -67,7 +67,7 @@ export default `      <section id="panel-docs" hidden>
             <div class="body">
               <ul class="unitlist" id="unitList"></ul>
               <div class="reader" id="unitReader" hidden></div>
-              <div class="empty" id="unitEmpty">左侧选一份资料</div>
+              <div class="empty" id="unitEmpty">左侧选一份资料；没有资料就先到「资料」页导入教材或课件</div>
             </div>
           </div>
         </div>

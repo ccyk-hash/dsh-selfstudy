@@ -1,7 +1,10 @@
 /** 面板模板：`#panel-search` —— 由 `panels/index.js` 注入，index.html 只留骨架。 */
 export default `      <section id="panel-search" hidden>
         <div class="toolbar">
-          <input id="seQuery" type="search" placeholder="搜正文、标题、卡片（支持空格分词，如「葡萄糖 变旋」）" style="flex: 1; min-width: 220px" />
+          <div class="search-wrap">
+            <input id="seQuery" type="search" placeholder="搜正文、标题、卡片（支持空格分词，如「葡萄糖 变旋」）" />
+            <button type="button" class="search-clear" id="seClear" aria-label="清空检索词" hidden>×</button>
+          </div>
           <button id="seGo" class="primary">检索</button>
           <span class="note" id="seMeta"></span>
         </div>
