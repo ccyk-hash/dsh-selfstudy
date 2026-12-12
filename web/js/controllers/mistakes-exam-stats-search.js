@@ -2,7 +2,7 @@
  * 控制器：mistakes-exam-stats-search（U4.1 自 app.js 拆出）。
  * 所有函数按域命名导出；顶层的 DOM 监听收进 `wire()`，由 app.js 在面板挂载后调用。
  */
-import { api } from '../api.js'
+import { api, API } from '../api.js'
 import { $, esc, state, toast, pct, humanBytes, dueText } from '../state.js'
 import { drawSmiles, renderRich } from '../render.js'
 import { renderMarkdown } from '../md-render.js'
