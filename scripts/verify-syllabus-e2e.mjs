@@ -255,6 +255,20 @@ else bad('总字符数越过 12,000 截断线', `${totalChars} 字符`)
 if (dataDir.startsWith(tmpdir())) ok('语料全部落在 mkdtemp', dataDir)
 else bad('语料全部落在 mkdtemp', dataDir)
 
+// 章归属：合成语料的资料标题都带「第N章」，所以每一条都必须解析出章，
+// 一条 misc 都不该有——这条同时兜住 `chapterSource` 被中间层丢掉的回归。
+{
+  const mined = miner.mineUnitSignals(db, searchDb, { subjectId: SUB, dataDir })
+  const mixed = mined.bundles.filter((b) => b.chapterKey === 'misc' || !b.chapterSource)
+  if (mixed.length === 0) ok('72 条 bundle 全部解析出章且带 chapterSource')
+  else bad('72 条 bundle 全部解析出章且带 chapterSource', `misc/无来源 ${mixed.length} 条`)
+
+  const examB = mined.bundles.find((b) => b.unitId === 'u_s3')
+  if (examB && /^ch\d{2}$/.test(examB.chapterKey) && examB.chapterSource) {
+    ok('真题章单元带着可追溯的章来源', `u_s3 → ${examB.chapterKey}/${examB.chapterSource}`)
+  } else bad('真题章单元带着可追溯的章来源', JSON.stringify(examB ?? {}).slice(0, 160))
+}
+
 /* ───────────────────────── ② 离线草案（无 LLM） ───────────────────────── */
 
 section('② 离线草案：无 LLM 也能分档')

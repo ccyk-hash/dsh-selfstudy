@@ -118,10 +118,50 @@ searchDb 缺失 → engine = 'title_fallback'  （只按 resource.title 里的�
 - **修复**：两处改 `opened.db`，并在 `mineUnitSignals` 的 `return` 前补 `examHits` Map 与 `resourceIds` 数组。
 - **复测**：同库 `examHits > 0` 从 0 → 18；`weight` 分布 `{1:218, 2:424, 3:10}`。
 
-## 8. 未决
+## 8. 章归属兜底（2026-12-12 追加）
 
-- `chapterKey` 目前**只取单元标题**。真实课件单元名是「1、概念」，仍抽不出「第N章」；
-  样卷侧靠 `title_fallback` / 检索命中已能对上章，所以不再是致命问题。
-  是否再加 `resource.title` / `vault_rel_dir` 兜底，等用户拍板（改则两处一并改 + 补一条 e2e 断言）。
+`chapterKey` 原先**只取单元标题**：教材单元标题自带「第N章」，课件单元名却是「1、概念」，
+于是课件 bundle 全部落到 `misc`，跨章校准与真题归档都失效。
+
+现改为五级兜底（`lib/syllabus-miner.js: resolveChapterKey`）：
+
+```
+unit.title → unit.file_rel_path（文件名 + 直接父目录，由内向外逆序分段）
+           → resource.title → resource.vault_rel_dir（末两级目录，由内向外）
+           → 'misc'
+```
+
+口径要点：
+
+- **逆序分段**：路径按 `/` 切段后从最内层往外匹配，命中即停，避免 `第1部分_总论` / `2025_` 这类前缀串章。
+- **兜底层禁用裸数字**：只认 `第N章` / `Chapter N` / `Ch.N` / `绪论` / `附录`。
+  同时把 `extractChapterKey` 的裸数字分支收紧为「数字后必须跟空格/下划线/连字符/冒号或行尾，
+  且 0 ≤ n ≤ 40」——`1、概念` 是节序号（顿号），不再被误判成第 1 章。
+- **单元优先、资源兜底**：同一份资源的不同单元允许分属不同章（整本教材不能压成一章）。
+- **可追溯**：bundle 带 `chapterSource ∈ {unit_title, unit_path, resource_title, resource_dir, fallback}`，
+  一路透传进 `topic_weights.evidence_json`，UI 的「理由」里会显示章来源。
+- **misc 分桶隔离**：`packEvidenceBatches` / `reduceAndCalibrate` 对 `misc` 用 `misc:${resourceId}`
+  复合键分组，避免不同资料的无章单元被合并校准。
+
+实测（`node scripts/verify-syllabus-miner.mjs --real`）：
+
+| 学科 | slides 单元 | 非 `misc` | 主要来源 |
+|---|---|---|---|
+| 生物化学 | 643 | 83（12.9%，改前 11） | `resource_title` 72（`绪论课件 → ch00`） |
+| 资源数最多的学科 | 453 | 189（41.7%） | `unit_title` + `resource_title` |
+
+> 覆盖率的天花板在**数据**不在代码：真实课件标题是「糖类课件」「酶课件」，
+> 资源路径是 `slides/糖类课件`，unit 路径 `slides/糖类课件/chapters/0002_1._手性…md`——
+> 全链路没有任何「第N章」标记，任何自动分章都只能靠语义猜测。
+> 因此 `--real` 的断言用真实可达的阈值（`slidesOk ≥ 60 且 ratio ≥ 0.1`），
+> 而不是理想中的 80%。
+
+## 9. 未决
+
+- **课件章归属上限**：要让 643 条 slides 全部归章，需要在 `resources` 上加显式列
+  （如 `chapter_hint`）并在资料页给 UI 设置，或做 deck 标题 ↔ 教材章标题的语义匹配。
+  前者确定、可审，后者要调用 LLM。等用户裁决。
+- `lib/exam.js: chapterSnapshot` 仍用自带的 `chapterOf(unit.title)` 分章，课件仍落「未分章」桶；
+  要和 miner 的 `chapterKey` 打通会改变蓝图章名与题量分配（可见行为变更），待裁决。
 - `evidence_json` 里的 `questionTypes` 目前只从样卷正文标记抽；若样卷是纯文字（无 `【题型】`），
   退化为空数组而不是猜。

@@ -144,7 +144,7 @@ dsh-selfstudy/
     ├── verify-stats.mjs    # M4.1 统计口径 79 项验收（与独立 SQL 逐项比对）
     ├── verify-search.mjs   # M4.2 检索 61 项验收（切词/BM25 复算/增量/废稿/删库重建/延迟）
     ├── verify-export.mjs   # M4.3 导出 82 项验收（--real 加跑真库共 89 项）
-    ├── verify-syllabus-miner.mjs # M5.1 挖矿规则 44 项验收（零 LLM、零网络）
+    ├── verify-syllabus-miner.mjs # M5.1 挖矿规则 47 项验收（零 LLM、零网络）
     ├── verify-syllabus-e2e.mjs   # M5.1 合成语料端到端 40 项（进 CI，<1s）
     ├── verify-routes.mjs         # M5.1 路由 16 项（真 HTTP 打 serve-desk）
     ├── make-stats-demo.mjs # 造「有数据」的统计演示库（真库全待审，图表必然全空）
@@ -201,7 +201,8 @@ node scripts/verify-agent.mjs     # M3.4：DOCX 解析入库 / 4 个 dsh-tools /
 node scripts/verify-stats.mjs     # M4.1：统计口径与独立 SQL 逐项比对
 node scripts/verify-search.mjs    # M4.2：切词 / BM25 复算 / 增量 / 废稿 / 删库重建 / 延迟
 node scripts/verify-export.mjs    # M4.3：ZIP 自证 / CSV BOM / APKG 结构 / 真编译（--real 加跑真实库）
-node scripts/verify-syllabus-miner.mjs  # M5.1：挖矿规则 / 负线索 / 章节键 / 真题命中（含真库 --real）
+node scripts/verify-syllabus-miner.mjs  # M5.1：挖矿规则 / 负线索 / 章节键 / 真题命中
+node scripts/verify-syllabus-miner.mjs --real  # 追加真库抽检：章归属覆盖率（默认读 D:/dsh/selfstudy/data）
 node scripts/verify-syllabus-e2e.mjs    # M5.1：合成语料 72 unit 全链路（挖掘 → 提取 → 锁 → 落库 → 三模块）
 node scripts/verify-routes.mjs          # M5.1：真 HTTP 打 serve-desk，绕开 DSH 校验路由契约
 ```

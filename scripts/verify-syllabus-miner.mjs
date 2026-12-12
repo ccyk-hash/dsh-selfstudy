@@ -19,7 +19,7 @@
  * 退出码：0 全绿 / 1 有失败项
  */
 
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, existsSync, copyFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -290,6 +290,68 @@ for (const [input, expected] of keyCases) {
 }
 if (keyOk) ok(`chapterKey 归一 ${keyCases.length} 例全部正确`)
 
+/* ── ②-b resolveChapterKey 五级兜底（Q1 剩余项） ── */
+
+section('②-b resolveChapterKey 五级兜底与裸数字防护')
+const resolveCases = [
+  {
+    name: '单元标题带章 → unit_title',
+    unit: { title: '第3章 烯烃', file_rel_path: 'slides/x/0001_第3章.md' },
+    anchor: { title: '某课件', vaultRelDir: 'slides/x' },
+    expect: { chapterKey: 'ch03', chapterSource: 'unit_title' },
+  },
+  {
+    name: '节序号标题 → 退到单元路径的父目录',
+    unit: { title: '1、概念', file_rel_path: '生物化学/课件/第2章_氨基酸/0001_1、概念.md' },
+    anchor: { title: '氨基酸课件', vaultRelDir: '生物化学/课件/第2章_氨基酸' },
+    expect: { chapterKey: 'ch02', chapterSource: 'unit_path' },
+  },
+  {
+    name: '标题与路径都无章 → 资源标题兜底',
+    unit: { title: '(一) 酶的活力', file_rel_path: 'slides/酶课件/chapters/0003_x.md' },
+    anchor: { title: '第9章_酶课件', vaultRelDir: 'slides/酶课件' },
+    expect: { chapterKey: 'ch09', chapterSource: 'resource_title' },
+  },
+  {
+    name: '资源目录兜底（末两级目录）',
+    unit: { title: '(二) 反应速率', file_rel_path: 'slides/deck/0004_y.md' },
+    anchor: { title: '课件', vaultRelDir: '生物化学_上册/第5章_糖代谢' },
+    expect: { chapterKey: 'ch05', chapterSource: 'resource_dir' },
+  },
+  {
+    name: '裸数字/年份不抢章 → misc + fallback',
+    unit: { title: '1、绪论概览', file_rel_path: '2025/第1部分/0001_1、绪论概览.md' },
+    anchor: { title: '2024 综合材料', vaultRelDir: '2025/第1部分' },
+    expect: { chapterKey: 'misc', chapterSource: 'fallback' },
+  },
+  {
+    name: '显式章标记在路径里也算（Chapter 12）',
+    unit: { title: '小结', file_rel_path: 'deck/Chapter 12/unit10.md' },
+    anchor: { title: 'deck' },
+    expect: { chapterKey: 'ch12', chapterSource: 'unit_path' },
+  },
+]
+let resolveOk = true
+for (const c of resolveCases) {
+  const got = miner.resolveChapterKey(c.unit, c.anchor)
+  if (got.chapterKey !== c.expect.chapterKey || got.chapterSource !== c.expect.chapterSource) {
+    resolveOk = false
+    bad(`resolveChapterKey ${c.name}`,
+      `期望 ${c.expect.chapterKey}/${c.expect.chapterSource}，得到 ${got.chapterKey}/${got.chapterSource}`)
+  }
+}
+if (resolveOk) ok(`五级兜底 ${resolveCases.length} 例全部正确（含裸数字防护）`)
+
+// 「1、概念」在单元标题层不得被当成第 1 章（顿号是节序号，不是章号）。
+if (miner.extractChapterKey('1、概念') !== 'ch01') ok('「1、概念」不再被误判为 ch01')
+else bad('「1、概念」不再被误判为 ch01', '仍返回 ch01')
+
+// 严格版不认裸数字，只认显式章标记。
+if (miner.extractChapterKeyStrict('2025_生物化学') === 'misc' &&
+    miner.extractChapterKeyStrict('第2章_氨基酸') === 'ch02') {
+  ok('extractChapterKeyStrict 只认显式章标记')
+} else bad('extractChapterKeyStrict 只认显式章标记')
+
 if (miner.cnToInt('十二') === 12 && miner.cnToInt('二十一') === 21 && miner.cnToInt('10') === 10 &&
     miner.cnToInt('十') === 10) ok('cnToInt 覆盖 10/十二/二十一')
 else bad('cnToInt 覆盖 10/十二/二十一')
@@ -559,6 +621,53 @@ const source = readFileSync(join(ROOT, 'lib/syllabus-miner.js'), 'utf8')
 if (!/\bfetch\s*\(/.test(source) && !/from '\.\/ai\.js'/.test(source) && !/https?:\/\//.test(source)) {
   ok('源码零网络/零 LLM 依赖')
 } else bad('源码零网络/零 LLM 依赖')
+
+/* ───────────────────────── ⑨ 真库抽检（--real，可选） ───────────────────────── */
+
+if (process.argv.includes('--real')) {
+  section('⑨ 真库抽检：章归属覆盖率（--real）')
+  const REAL_DIR = process.env.DSH_STUDY_DATA_DIR || 'D:/dsh/selfstudy/data'
+  const realStudy = join(REAL_DIR, 'study.db')
+  if (!existsSync(realStudy)) {
+    ok('真库不存在，跳过抽检', REAL_DIR)
+  } else {
+    const realWork = mkdtempSync(join(tmpdir(), 'miner-real-'))
+    copyFileSync(realStudy, join(realWork, 'study.db'))
+    const realIndex = join(REAL_DIR, 'search_index.db')
+    if (existsSync(realIndex)) copyFileSync(realIndex, join(realWork, 'search_index.db'))
+    const { db: realDb } = openStudyDb(realWork)
+    let realSearch = null
+    try {
+      realSearch = existsSync(realIndex) ? openSearchDb(realWork).db : null
+    } catch { realSearch = null }
+
+    const subjectRow = realDb
+      .prepare(`SELECT subject_id, COUNT(*) n FROM resources GROUP BY subject_id ORDER BY n DESC LIMIT 1`)
+      .get()
+    const realSub = String(subjectRow?.subject_id ?? '')
+    const mined = miner.mineUnitSignals(realDb, realSearch, { subjectId: realSub, dataDir: REAL_DIR })
+    const bundles = mined.bundles
+    const slides = bundles.filter((b) => b.docRole === 'slides')
+    const sourced = bundles.filter((b) => b.chapterKey !== 'misc' && b.chapterSource && b.chapterSource !== 'fallback')
+    const slidesOk = slides.filter((b) => b.chapterKey !== 'misc')
+    const ratio = slides.length === 0 ? 0 : slidesOk.length / slides.length
+    if (slidesOk.length >= 60 && ratio >= 0.1) {
+      ok('课件章归属覆盖达标', `slides ${slides.length}，非 misc ${slidesOk.length}（${(ratio * 100).toFixed(1)}%）`)
+    } else {
+      bad('课件章归属覆盖达标', `slides ${slides.length}，非 misc ${slidesOk.length}（${(ratio * 100).toFixed(1)}%）`)
+    }
+    if (sourced.length === bundles.filter((b) => b.chapterKey !== 'misc').length) {
+      ok('所有出章单元都带可追溯来源', `${sourced.length} 条`)
+    } else bad('所有出章单元都带可追溯来源', '存在 chapterSource 缺失/fallback 的出章单元')
+
+    const sourceKinds = new Set(bundles.map((b) => b.chapterSource).filter(Boolean))
+    if (sourceKinds.size >= 2) ok('至少两种章来源被真实使用', [...sourceKinds].join('/'))
+    else bad('至少两种章来源被真实使用', [...sourceKinds].join('/'))
+
+    try { realDb.close(); realSearch?.close() } catch { /* ignore */ }
+    rmSync(realWork, { recursive: true, force: true })
+  }
+}
 
 /* ───────────────────────── 收尾 ───────────────────────── */
 
