@@ -29,7 +29,7 @@ jobs:
       # 注：verify-fsrs / verify-migration / verify-desk / verify-export --real 依赖本地真实库，
       # verify-import 依赖本地生成的 fixtures/*.pdf，均不在此自动门禁内。
       - run: |
-          for s in ai course phase mistakes exam agent stats search export; do
+          for s in ai course phase mistakes exam agent stats search export syllabus-miner syllabus-e2e; do
             echo "::group::verify-$s"
             node "scripts/verify-$s.mjs"
             echo "::endgroup::"

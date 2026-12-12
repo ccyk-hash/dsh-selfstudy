@@ -180,6 +180,11 @@ const server = createServer(async (req, res) => {
         query: q,
         readBody: () => readBody(req),
         withStudyDb: async (fn) => fn(db),
+        // `dataDir` 给的是**源**数据目录：金库（`<dataDir>/vault`）没复制到临时目录，
+        // 传 DATA_DIR（临时库所在目录）会让所有 `readUnitBody` 找不到文件。
+        withVault: async (fn) => fn(db, { dataDir: dirname(SOURCE), vaultRoot: VAULT_ROOT }),
+        // 夹具服务不挂宿主 LLM：`aiStatus(null)` 就是要如实回答「没有模型」。
+        aiScope: null,
         withBothDbs: async (fn) => {
           const { db: sdb } = openSearchDb(DATA_DIR)
           try {
@@ -316,39 +321,8 @@ const server = createServer(async (req, res) => {
         })
         return sendJson(res, 200, { ok: true, ...result })
       }
-      // ── M2.2 考纲权重（夹具服务不挂宿主 LLM，AI 相关一律降级） ──
-      if (route === 'ai/status' && isRead) {
-        return sendJson(res, 200, aiStatus(null))
-      }
-      if (route === 'ai/weights' && isRead) {
-        return sendJson(res, 200, {
-          ok: true,
-          weights: listTopicWeights(db, {
-            subjectId: q.get('subject') ?? '',
-            phase: q.get('phase') ?? '',
-          }),
-        })
-      }
-      if (route === 'ai/weights' && req.method === 'POST') {
-        const body = await readBody(req)
-        return sendJson(res, 200, {
-          ok: true,
-          ...upsertTopicWeights(db, { ...body, sourceType: 'manual' }),
-        })
-      }
-      if (route === 'ai/weights/delete' && req.method === 'POST') {
-        return sendJson(res, 200, { ok: true, ...deleteTopicWeights(db, await readBody(req)) })
-      }
-      if (route === 'ai/weights/draft' && req.method === 'POST') {
-        const body = await readBody(req)
-        const result = await draftWeightsFromOutline(db, { ...body, vaultRoot: VAULT_ROOT })
-        return sendJson(res, result.ok === false ? 400 : 200, result)
-      }
-      if (route === 'ai/weights/extract' && req.method === 'POST') {
-        const body = await readBody(req)
-        const result = await extractTopicWeights(db, null, { ...body, vaultRoot: VAULT_ROOT })
-        return sendJson(res, result.ok === false ? 400 : 200, result)
-      }
+      // ── M2.2 权重面已迁到 lib/routes.js（S2.2），夹具服务不再各写一份 ──
+
       // ── M2.3 资料与自学（夹具服务不挂宿主 LLM，一律走离线降级） ──
       if (route === 'study/meta' && isRead) {
         return sendJson(res, 200, {

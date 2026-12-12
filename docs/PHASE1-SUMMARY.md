@@ -698,3 +698,67 @@ topic_weights 0 | mistakes 0 | study_exams 0 | study_courses 0 | study_lessons 0
 环境副作用  docs/ENV-NOTES.md（ENV-001…ENV-004）
 二期范围    docs/ROADMAP-PHASE2.md（A 响应式 / B 手势 / C 移动端专属 / D 二期验收）
 ```
+
+---
+
+## 6. M5.1 增补：考纲权重 v2（2026-12-12，分支 `feat/syllabus-v2`）
+
+> 本节的版本基准是 `feat/syllabus-v2` 工作树（`main` 仍是 `66994d7`）。设计细节见
+> [`SYLLABUS-V2.md`](SYLLABUS-V2.md)，此处只记「改了什么、凭什么信的」。
+
+### 6.1 能力变化
+
+| v1 | v2 |
+| --- | --- |
+| 只有「AI 读大纲给档」+「手动打星」 | 三条来源同一套 diff：确定性挖掘（`lib/syllabus-miner.js`）、AI Map-Reduce（`extractTopicWeights`）、离线起草（`draftWeightsFromOutline`） |
+| 写库即生效，无预览 | **草稿先行**：先 `dryRun` 出 diff，用户在弹窗里逐条勾选，`apply-diff` 才落库 |
+| 手动档位会被下次提取覆盖 | `locked` 列 + `allowOverrideManual` 显式开关 |
+| 证据不可见 | `evidence_json` / `exam_score` / 行内徽章 / 理由 / 题型胶囊 |
+| 出卷不感知真题 | `chapterSnapshot` 聚合 `exam_score`，蓝图出 `examHints`，同权重时以真题破平（`weight × mistakeFactor` 主公式未改） |
+
+### 6.2 顺手修掉的静默降级
+
+`openSearchDb()` 返回 `{db,path,rebuilt}` 包装壳，`lib/ai.js` 两处把它当 `DatabaseSync` 用，
+于是真实库上检索**永远**抛 `searchDb.exec is not a function` 并被静默降级成 `title_fallback`：
+
+- 修前真库 652 条草案 `examHits > 0` 命中 **0**；修后同一库 **18**，档位分布 `{1:218, 2:424, 3:10}`。
+- `mineUnitSignals` 同时补回被丢掉的 `examHits` Map 与 `resourceIds`（否则 `reduceAndCalibrate`
+  的跨章校准恒为空）。
+
+教训：**降级必须留痕**（`meta.exam.degraded + reason`，前端标 `title_f`），否则一个类型错误能让
+「真题优先」这个卖点静默失效到没人发现。
+
+### 6.3 验收基线
+
+```text
+verify-syllabus-miner  44   纯函数规则（含 --real 真库抽检）
+verify-syllabus-e2e    40   合成语料 72 unit / 4.5 万字，挖掘→提取→锁→落库→phase/course/exam，进 CI
+verify-routes          16   真 HTTP 打 serve-desk
+verify-ai              76   （原 44，新增 32 条权重/证据/锁/diff 断言）
+verify-exam            54   （原 48，新增 6 条 examHints / 题型聚合断言）
+verify-phase 27 / verify-course 51 / verify-search 62 / verify-desk 36 / smoke 32 / verify-bundle 6
+ui-probe-s32                1280×800 与 390×844 双视口零横向溢出、零控制台报错
+```
+
+### 6.4 新增/改动文件
+
+```text
+新增  lib/syllabus-miner.js
+新增  scripts/verify-syllabus-miner.mjs
+新增  scripts/verify-syllabus-e2e.mjs      （已加入 .github/workflows/gate.yml）
+新增  scripts/verify-routes.mjs
+新增  scripts/ui-probe-s32.mjs
+新增  docs/SYLLABUS-V2.md
+改动  lib/db.js（v17 三列 + ensureTopicWeightColumns）
+改动  lib/ai.js（挖矿接入、Map-Reduce、diff、锁、包装壳修复）
+改动  lib/routes.js（ai/weights* 七条 + syllabus/sources，GET/POST 双方法注释）
+改动  lib/exam.js（章节证据聚合 + examHints）
+改动  lib/index.js / scripts/serve-desk.mjs（路由上下文 withVault/aiScope）
+改动  web/js/panels/syllabus.js + web/js/app.js + web/styles.css（考纲工作台）
+改动  scripts/verify-ai.mjs / verify-exam.mjs
+```
+
+### 6.5 仍然未决
+
+`chapterKey` 只取单元标题（真实课件单元「1、概念」抽不出「第N章」）。样卷侧已能通过检索/标题兜底对上章，
+是否再加 `resource.title` / `vault_rel_dir` 兜底等用户拍板。
