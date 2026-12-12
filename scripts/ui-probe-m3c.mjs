@@ -379,9 +379,10 @@ try {
   // ── 7. 删除卷子 ───────────────────────────────────────────────
   const removed = await main.evaluate(`(async () => {
     const sleep = (ms) => new Promise(r => setTimeout(r, ms))
-    window.confirm = () => true
     const before = document.querySelectorAll('#exList .ex-row').length
     document.querySelector('#exList .ex-row [data-act="del"]').click()
+    await sleep(200)
+    document.getElementById('cmConfirmOk')?.click()
     await sleep(1800)
     const after = document.querySelectorAll('#exList .ex-row').length
     return { before, after, toast: document.getElementById('toast').textContent }

@@ -234,12 +234,13 @@ try {
   check('编辑生效并回到 pending', editCard.rows.some((r) => /己糖激酶/.test(r) && /pending/.test(r)),
     editCard.rows.find((r) => /己糖激酶/.test(r)) ?? '')
 
-  // 删除走 window.confirm，headless 下必须先把 confirm 打桩成 true，否则永远 false。
+  // 删除走通用确认弹窗（ui.js 的 uiConfirm），headless 下要点一下 #cmConfirmOk。
   const delCard = await evaluate(`(async () => {
     const sleep = (ms) => new Promise(r => setTimeout(r, ms))
-    window.confirm = () => true
     const row = [...document.querySelectorAll('#cardRows tr')].find(tr => /己糖激酶/.test(tr.textContent))
     row.querySelector('[data-card-del]').click()
+    await sleep(200)
+    document.getElementById('cmConfirmOk')?.click()
     await sleep(1400)
     const rows = [...document.querySelectorAll('#cardRows tr')].map(tr => tr.textContent.replace(/\\s+/g, ' ').trim())
     return { left: rows.some(r => /己糖激酶/.test(r)), toast: document.getElementById('toast').textContent }

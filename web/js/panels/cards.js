@@ -1,7 +1,10 @@
 /** 面板模板：`#panel-cards` —— 由 `panels/index.js` 注入，index.html 只留骨架。 */
 export default `      <section id="panel-cards" hidden>
         <div class="toolbar">
-          <input type="search" id="cardSearch" placeholder="搜索正面/背面…" style="min-width: 220px" />
+          <div class="search-wrap">
+            <input type="search" id="cardSearch" placeholder="搜索正面/背面…" />
+            <button type="button" class="search-clear" id="cardClear" aria-label="清空搜索词" hidden>×</button>
+          </div>
           <select id="cardAudit">
             <option value="">全部审核态</option>
             <option value="pending">待审核</option>

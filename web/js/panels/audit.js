@@ -16,7 +16,7 @@ export default `      <section id="panel-audit" hidden>
         <div class="tablewrap">
           <table>
             <thead>
-              <tr><th style="width: 40%">正面</th><th>背面</th><th style="width: 90px">章节</th></tr>
+              <tr><th style="width: 40%">正面</th><th>背面</th><th style="width: 90px">章节</th><th style="width: 108px">操作</th></tr>
             </thead>
             <tbody id="auditPreview"></tbody>
           </table>
