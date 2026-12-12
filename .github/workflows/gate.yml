@@ -17,20 +17,47 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
-      - run: node scripts/verify-bundle.mjs
+
+      # ── 第 1 组：结构与冒烟 ─────────────────────────────────────────────
+      - name: verify-bundle
+        run: node scripts/verify-bundle.mjs
+
       - name: Configure temp dataDir for smoke test
         run: |
           mkdir -p "$HOME/.dsh/dsh-study" "${{ runner.temp }}/dsh-data"
           printf '{"dataDir":"%s"}\n' "${{ runner.temp }}/dsh-data" > "$HOME/.dsh/dsh-study/config.json"
-      - name: Run smoke test
+
+      - name: smoke
         env:
           DSH_STUDY_EXPECT_DATADIR: ${{ runner.temp }}/dsh-data
         run: node scripts/smoke.mjs
-      # 注：verify-fsrs / verify-migration / verify-desk / verify-export --real 依赖本地真实库，
-      # verify-import 依赖本地生成的 fixtures/*.pdf，均不在此自动门禁内。
-      - run: |
-          for s in ai course phase mistakes exam agent stats search export syllabus-miner syllabus-e2e; do
-            echo "::group::verify-$s"
-            node "scripts/verify-$s.mjs"
-            echo "::endgroup::"
-          done
+
+      # ── 第 2 组：离线验收（一个脚本一个 step）────────────────────────────
+      #
+      # 一步一个脚本，而不是 for 循环：循环里失败只报「第 N 步失败」，看不出
+      # 是哪个 verify 红的（gate #1–#8 就是这么盲了 8 次）。拆开后失败 step 的
+      # 名字直接点出脚本，日志也只剩那一份。
+      #
+      # 不入自动门禁的脚本（依赖本机真实库或本机夹具，CI 里必红）：
+      #   verify-fsrs / verify-migration / verify-desk / verify-routes / verify-export --real   → 真实库
+      #   verify-import / verify-agent                                                          → fixtures/*.docx|*.pdf（.gitignore 挡住）
+      - name: verify-ai
+        run: node scripts/verify-ai.mjs
+      - name: verify-course
+        run: node scripts/verify-course.mjs
+      - name: verify-phase
+        run: node scripts/verify-phase.mjs
+      - name: verify-mistakes
+        run: node scripts/verify-mistakes.mjs
+      - name: verify-exam
+        run: node scripts/verify-exam.mjs
+      - name: verify-stats
+        run: node scripts/verify-stats.mjs
+      - name: verify-search
+        run: node scripts/verify-search.mjs
+      - name: verify-export
+        run: node scripts/verify-export.mjs
+      - name: verify-syllabus-miner
+        run: node scripts/verify-syllabus-miner.mjs
+      - name: verify-syllabus-e2e
+        run: node scripts/verify-syllabus-e2e.mjs
