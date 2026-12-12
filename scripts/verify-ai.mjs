@@ -367,6 +367,208 @@ section('⑩ outline 内容卫生')
   else bad('outline 覆盖两个单元', `${built.units.length}`)
 }
 
+/* ───────────────── ⑪ 证据包切批（S2.1） ───────────────── */
+section('⑪ 证据包切批')
+{
+  const mk = (i, chapter, extra = '') => ({
+    unitId: `p${i}`,
+    title: `第${i}节 主题 ${i}`,
+    chapterKey: chapter,
+    examHits: i % 3 === 0 ? 2 : 0,
+    examTypes: i % 3 === 0 ? ['简答题'] : [],
+    cues: [`重点句 ${i}`, extra].filter(Boolean),
+    skipCues: i % 4 === 0 ? ['了解即可'] : [],
+    mistakeCount: i % 5,
+    cardCount: i % 2,
+    headings: [`${i}.1 小节甲`, `${i}.2 小节乙`],
+  })
+
+  const same = [1, 2, 3].map((i) => mk(i, 'ch01'))
+  const batches = ai.packEvidenceBatches(same)
+  if (batches.length === 1) ok('同章小规模合成 1 批')
+  else bad('同章小规模合成 1 批', `${batches.length} 批`)
+  const ids = batches.flatMap((b) => b.unitIds)
+  if (ids.join(',') === 'p1,p2,p3') ok('批内 unitId 顺序保持', ids.join(','))
+  else bad('批内 unitId 顺序保持', ids.join(','))
+  if (batches.every((b) => b.entries.every((e) => e.text.startsWith('[p')))) ok('每条证据以 [unitId] 开头')
+  else bad('每条证据以 [unitId] 开头')
+  if (batches.every((b) => b.promptChars <= ai.MAP_PROMPT_BUDGET)) ok('批 prompt 不超预算', `max=${Math.max(...batches.map((b) => b.promptChars))}`)
+  else bad('批 prompt 不超预算', batches.map((b) => b.promptChars).join(','))
+
+  // 章节切换必须切批：两章不能混进同一个 prompt，否则 key 互相稀释。
+  const twoChapters = [...[1, 2].map((i) => mk(i, 'ch01')), ...[3, 4].map((i) => mk(i, 'ch02'))]
+  const splitBatches = ai.packEvidenceBatches(twoChapters)
+  if (splitBatches.length === 2 && splitBatches[0].chapterKey === 'ch01' && splitBatches[1].chapterKey === 'ch02') {
+    ok('跨章自动切批', splitBatches.map((b) => b.chapterKey).join('→'))
+  } else {
+    bad('跨章自动切批', splitBatches.map((b) => `${b.chapterKey}:${b.unitIds.length}`).join(','))
+  }
+
+  // 30 个单元 + 收紧预算：必须拆成多批，且一个 unit 都不能丢。
+  const many = Array.from({ length: 30 }, (_, k) => mk(k + 1, `ch${String(Math.floor(k / 8) + 1).padStart(2, '0')}`, '长重点句'.repeat(8)))
+  const tight = ai.packEvidenceBatches(many, { maxChars: 1200 })
+  if (tight.length >= 3) ok('收紧预算后拆成 ≥3 批', `${tight.length} 批`)
+  else bad('收紧预算后拆成 ≥3 批', `${tight.length} 批`)
+  if (tight.every((b) => b.promptChars <= 1200)) ok('每批仍守 1200 字符上限')
+  else bad('每批仍守 1200 字符上限', tight.map((b) => b.promptChars).join(','))
+  const tightIds = tight.flatMap((b) => b.unitIds)
+  if (tightIds.length === 30 && new Set(tightIds).size === 30) ok('30 个单元一个都没丢', `${tightIds.length}`)
+  else bad('30 个单元一个都没丢', `${tightIds.length} 个 / 去重 ${new Set(tightIds).size}`)
+
+  // DoD 原文场景：30 个单元、总长 > 25,000 字符、**默认** 8,000 预算 → ≥3 批、零丢失。
+  const fat = Array.from({ length: 30 }, (_, k) => mk(k + 1, 'ch01', '重点'.repeat(450)))
+  const fatTotal = fat.reduce((n, b) => n + JSON.stringify(b).length, 0)
+  const fatBatches = ai.packEvidenceBatches(fat)
+  if (fatTotal > 25_000 && fatBatches.length >= 3) ok('DoD：30 单元 >25,000 字符拆成 ≥3 批', `总长 ${fatTotal} / ${fatBatches.length} 批`)
+  else bad('DoD：30 单元 >25,000 字符拆成 ≥3 批', `总长 ${fatTotal} / ${fatBatches.length} 批`)
+  if (fatBatches.every((b) => b.promptChars <= ai.MAP_PROMPT_BUDGET)) ok('DoD：每批 prompt ≤ 8,000', `max=${Math.max(...fatBatches.map((b) => b.promptChars))}`)
+  else bad('DoD：每批 prompt ≤ 8,000', fatBatches.map((b) => b.promptChars).join(','))
+  {
+    const all = fatBatches.flatMap((b) => b.unitIds)
+    if (all.length === 30 && new Set(all).size === 30) ok('DoD：30 个单元零静默丢失', `${new Set(all).size}`)
+    else bad('DoD：30 个单元零静默丢失', `${all.length} / ${new Set(all).size}`)
+  }
+
+  // 单条就超预算：只截断正文，unitId 必须活着。
+  const huge = [{ ...mk(1, 'ch01'), cues: ['超'.repeat(800)] }]
+  const tiny = ai.packEvidenceBatches(huge, { maxChars: 700 })
+  const survives = tiny.length === 1 && tiny[0].unitIds[0] === 'p1' && tiny[0].promptChars <= 700
+  if (survives) ok('超长单条只截断、unitId 保留', `promptChars=${tiny[0].promptChars}`)
+  else bad('超长单条只截断、unitId 保留', JSON.stringify(tiny.map((b) => ({ ids: b.unitIds, chars: b.promptChars }))))
+
+  // userHint 必须出现在 prompt 的最高优先级一行里。
+  const hinted = ai.buildMapPrompt(batches[0], { phaseLabel: '期末考试', userHint: '第三章不考' })
+  if (hinted.includes('最高优先级') && hinted.includes('第三章不考')) ok('userHint 进入最高优先级行')
+  else bad('userHint 进入最高优先级行', hinted.slice(0, 200))
+  if (hinted.includes('期末考试')) ok('phaseLabel 进入 prompt')
+  else bad('phaseLabel 进入 prompt', hinted.slice(0, 120))
+}
+
+/* ───────────────── ⑫ Reduce 校准与幻觉回退 ───────────────── */
+section('⑫ Reduce 校准与幻觉回退')
+{
+  const units = [
+    { id: 'u1', title: '第一章 烷烃' },
+    { id: 'u1s1', title: '1.2 自由基取代' },
+    { id: 'u2', title: '第二章 烯烃' },
+  ]
+  const examHits = new Map([['u1s1', 2]])
+  const rows = [
+    { unitId: 'u1s1', topic: '自由基取代机理', weight: 0, reason: '没考过' },
+    { unitId: 'u_ghost', topic: '自由基取代', weight: 3 },
+    { unitId: 'u2', topic: '亲电加成', weight: 2, questionTypes: ['机理题'] },
+    { unitId: 'u2', topic: '亲电加成', weight: 3, questionTypes: ['合成题'] },
+    { topic: '   ', weight: 9 },
+    { unitId: 'u2', topic: '乱权重', weight: 99 },
+  ]
+  const reduced = ai.reduceAndCalibrate(rows, { units, examHits, userHint: '' })
+  const byTopic = Object.fromEntries(reduced.items.map((i) => [i.topic, i]))
+  if (byTopic['自由基取代机理']?.weight === 2) ok('真题命中把 0 档抬到 2 档', '0→2')
+  else bad('真题命中把 0 档抬到 2 档', JSON.stringify(byTopic['自由基取代机理']))
+  if (reduced.calibrated === 1) ok('校准计数正确')
+  else bad('校准计数正确', `${reduced.calibrated}`)
+  if (byTopic['自由基取代']?.unitId === 'u1s1') ok('幻觉 unitId 回退到标题锚点', byTopic['自由基取代'].unitId)
+  else bad('幻觉 unitId 回退到标题锚点', JSON.stringify(byTopic['自由基取代']))
+  if (byTopic['亲电加成']?.weight === 3 && byTopic['亲电加成'].questionTypes.length === 2) ok('跨批重复合并并取高权重')
+  else bad('跨批重复合并并取高权重', JSON.stringify(byTopic['亲电加成']))
+  if (reduced.skipped === 2) ok('空主题/越界权重被丢弃', `skipped=${reduced.skipped}`)
+  else bad('空主题/越界权重被丢弃', `skipped=${reduced.skipped}`)
+}
+
+/* ───────────────── ⑬ Diff 与 locked 保护 ───────────────── */
+section('⑬ Diff 与 locked 保护')
+{
+  const DSUB = 'chem_diff'
+  db.prepare("INSERT INTO subjects (id, name, term, study_phase, status) VALUES (?,?,?,?,?)")
+    .run(DSUB, '差异测试', '2026 秋', 'normal', 'active')
+  const now = Date.now() / 1000
+  const ins = db.prepare(`
+    INSERT INTO topic_weights
+      (id, subject_id, phase, unit_id, topic_name, weight, source_type, updated, evidence_json, exam_score, locked)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)
+  `)
+  ins.run('dw_locked', DSUB, 'final', 'u1', '锁定知识点', 3, 'manual', now, '{}', 0, 1)
+  ins.run('dw_manual', DSUB, 'final', 'u2', '手动知识点', 1, 'manual', now, '{}', 0, 0)
+  ins.run('dw_ppt', DSUB, 'final', 'u3', '旧权重', 1, 'ppt_extracted', now, '{}', 0, 0)
+
+  const items = [
+    { unitId: 'u1', topic: '锁定知识点', weight: 0 },
+    { unitId: 'u2', topic: '手动知识点', weight: 3 },
+    { unitId: 'u3', topic: '旧权重', weight: 3, evidence: { examHits: 2, reason: '真题两次' } },
+    { unitId: 'u4', topic: '新知识点', weight: 2 },
+    { unitId: 'u5', topic: '建议跳过', weight: 0 },
+  ]
+  const diff = ai.computeWeightDiff(db, { subjectId: DSUB, phase: 'final', items })
+  const status = Object.fromEntries(diff.rows.map((r) => [r.topic, r.status]))
+  if (status['锁定知识点'] === 'keptManual' && status['手动知识点'] === 'keptManual') ok('locked 与手动行进入 keptManual')
+  else bad('locked 与手动行进入 keptManual', JSON.stringify(status))
+  if (status['旧权重'] === 'upgraded' && status['新知识点'] === 'added' && status['建议跳过'] === 'suggestSkip') {
+    ok('Diff 状态分类正确', JSON.stringify(diff.summary))
+  } else {
+    bad('Diff 状态分类正确', JSON.stringify(status))
+  }
+  if (diff.summary.keptManual === 2 && diff.summary.added === 1 && diff.summary.upgraded === 1 && diff.summary.suggestSkip === 1) {
+    ok('Diff 汇总计数正确')
+  } else {
+    bad('Diff 汇总计数正确', JSON.stringify(diff.summary))
+  }
+
+  const applied = ai.applyWeightDiff(db, { subjectId: DSUB, phase: 'final', items })
+  const lockedRow = db.prepare('SELECT weight FROM topic_weights WHERE id = ?').get('dw_locked')
+  const manualRow = db.prepare('SELECT weight FROM topic_weights WHERE id = ?').get('dw_manual')
+  const pptRow = db.prepare('SELECT weight, source_type, evidence_json, exam_score FROM topic_weights WHERE id = ?').get('dw_ppt')
+  if (Number(lockedRow.weight) === 3 && Number(manualRow.weight) === 1) ok('默认不覆盖锁定与手动行（写后仍是原值）')
+  else bad('默认不覆盖锁定与手动行（写后仍是原值）', `locked=${lockedRow.weight} manual=${manualRow.weight}`)
+  if (Number(pptRow.weight) === 3 && pptRow.source_type === 'exam_mapped') ok('真题证据落到 exam_mapped', `score=${pptRow.exam_score}`)
+  else bad('真题证据落到 exam_mapped', JSON.stringify(pptRow))
+  if (Number(pptRow.exam_score) === 2) ok('exam_score 写入证据命中数')
+  else bad('exam_score 写入证据命中数', `${pptRow.exam_score}`)
+  if (applied.written === 3 && applied.skipped === 2) ok('写入 3 条 / 跳过 2 条', `${applied.written}/${applied.skipped}`)
+  else bad('写入 3 条 / 跳过 2 条', `${applied.written}/${applied.skipped}`)
+
+  // allowOverrideManual=true 只放开手动行，锁定行仍然不动。
+  const forced = ai.applyWeightDiff(db, { subjectId: DSUB, phase: 'final', items, allowOverrideManual: true })
+  const lockedAfter = db.prepare('SELECT weight FROM topic_weights WHERE id = ?').get('dw_locked').weight
+  const manualAfter = db.prepare('SELECT weight FROM topic_weights WHERE id = ?').get('dw_manual').weight
+  if (Number(lockedAfter) === 3 && Number(manualAfter) === 3) ok('allowOverrideManual 只放开手动行', `locked=${lockedAfter} manual=${manualAfter}`)
+  else bad('allowOverrideManual 只放开手动行', `locked=${lockedAfter} manual=${manualAfter}`)
+  if (forced.written === 4) ok('强制覆盖后写入 4 条', `${forced.written}`)
+  else bad('强制覆盖后写入 4 条', `${forced.written}`)
+
+  // lock 开关是幂等的：锁 → 开 → 关。
+  const lock1 = ai.lockTopicWeight(db, { id: 'dw_ppt', locked: true })
+  const lock2 = ai.lockTopicWeight(db, { id: 'dw_ppt', locked: false })
+  const lock3 = ai.lockTopicWeight(db, { id: 'nope', locked: true })
+  if (lock1.ok === true && lock1.locked === 1 && lock2.locked === 0 && lock3.ok === false) ok('锁定开关幂等且缺 id 时给值不抛')
+  else bad('锁定开关幂等且缺 id 时给值不抛', JSON.stringify([lock1, lock2, lock3]))
+
+  // 列表要把证据/分数/锁带出来，前端才画得出「为什么」。
+  const listed = ai.listTopicWeights(db, { subjectId: DSUB, phase: 'final' })
+  const oldRow = listed.find((r) => r.topic === '旧权重')
+  if (oldRow && oldRow.evidence?.examHits === 2 && oldRow.examScore === 2 && typeof oldRow.locked === 'boolean') {
+    ok('listTopicWeights 带出 evidence/examScore/locked')
+  } else {
+    bad('listTopicWeights 带出 evidence/examScore/locked', JSON.stringify(oldRow))
+  }
+}
+
+/* ───────────────── ⑭ 预演不写库 ───────────────── */
+section('⑭ 预演不写库')
+{
+  const before = ai.listTopicWeights(db, { subjectId: 'chem_diff', phase: 'final' }).length
+  const preview = await ai.extractTopicWeights(db, null, {
+    subjectId: 'chem_diff',
+    phase: 'final',
+    vaultRoot,
+    dryRun: true,
+  })
+  if (preview.ok === false && preview.code === 'AI_UNAVAILABLE') ok('无模型时预演同样返回 AI_UNAVAILABLE 值')
+  else bad('无模型时预演同样返回 AI_UNAVAILABLE 值', JSON.stringify(preview))
+  const after = ai.listTopicWeights(db, { subjectId: 'chem_diff', phase: 'final' }).length
+  if (before === after) ok('失败路径不写库')
+  else bad('失败路径不写库', `${before} → ${after}`)
+}
+
 /* ───────────────── 汇总 ───────────────── */
 db.close()
 try { rmSync(work, { recursive: true, force: true }) } catch { /* temp dir */ }

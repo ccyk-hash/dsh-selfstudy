@@ -389,6 +389,8 @@ async function selectResource(resource) {
       <span>${esc(u.title || `第 ${u.seq} 单元`)}</span>
       <span class="ut">${esc(u.unitType)}</span>`
     li.style.cursor = 'pointer'
+    // 考纲工作台要能「从权重跳到原文」，所以单元行必须带 id 锚点。
+    li.dataset.unit = u.id
     li.addEventListener('click', () => openUnit(resource, u))
     list.appendChild(li)
   }
@@ -1269,9 +1271,30 @@ document.addEventListener('keydown', (event) => {
   }
 })
 
-/* ── 考纲权重（M2.2） ─────────────────────────────────── */
+/* ── 考纲权重（M2.2 → S3.2 工作台） ──────────────────── */
 const WEIGHT_TEXT = { 0: '跳过', 1: '速览', 2: '常规', 3: '深挖' }
-const syState = { phase: 'midterm', weights: [], ai: null, busy: false }
+const DIFF_TEXT = {
+  added: '新增', upgraded: '升档', downgraded: '降档',
+  keptManual: '锁定·保持', unchanged: '不变', suggestSkip: '建议跳过',
+}
+const SOURCE_TEXT = {
+  ppt_extracted: '课件提取', manual: '手动',
+  exam_mapped: '真题映射', multi_extracted: '多源提取',
+}
+const syState = {
+  phase: 'midterm',
+  weights: [],
+  ai: null,
+  busy: false,
+  sources: [],
+  selected: new Set(),   // 参与提取的资料 id
+  coverage: null,
+  unitIndex: null,       // Map<unitId, resourceId>，第一次点「原文」时才建
+  pending: null,         // { mode, source, rows }
+  chosen: new Set(),     // diff 里被勾选的下标
+  filter: '',
+  limit: 200,            // 一次最多画 200 行：一堂课 600+ 条时全渲染会卡死页面
+}
 
 function syLog(message) {
   $('syLog').textContent = message
@@ -1285,49 +1308,167 @@ async function loadAiStatus() {
     if (res.available) {
       pill.className = 'pill ai-ok'
       pill.textContent = `AI 可用 · ${res.model}`
-      $('aiHint').textContent = `模型路由 ${res.provider}/${res.model}。提取出的权重会标为「AI 提取」。`
+      $('aiHint').textContent = `模型路由 ${res.provider}/${res.model}。提取出的权重会带上证据（真题/课件/题型）。`
     } else {
       pill.className = 'pill ai-off'
       pill.textContent = 'AI 不可用'
-      $('aiHint').textContent = `AI 不可用：${res.reason}。仍可用「按大纲起草」生成待打星的知识点，或手动添加。`
+      $('aiHint').textContent = `AI 不可用：${res.reason}。仍可用「按证据起草」（离线规则）生成待打星的知识点，或手动添加。`
     }
   } catch (error) {
     syState.ai = { available: false, reason: error.message }
     $('aiPill').className = 'pill ai-off'
     $('aiPill').textContent = 'AI 不可用'
-    $('aiHint').textContent = `AI 不可用：${error.message}。仍可用「按大纲起草」或手动添加。`
+    $('aiHint').textContent = `AI 不可用：${error.message}。仍可用「按证据起草」或手动添加。`
   }
+}
+
+/** 证据徽章：真题命中 / 来源角色 / 预测题型。 */
+function syBadges(row) {
+  const ev = row?.evidence ?? null
+  const hits = Number(ev?.examHits ?? 0) || 0
+  const out = []
+  if (hits > 0) out.push(`<span class="badge exam">真题×${hits}</span>`)
+  else if (Number(row?.examScore ?? 0) > 0) out.push(`<span class="badge exam">真题分 ${row.examScore}</span>`)
+  const role = String(ev?.docRole ?? '')
+  if (role !== '' && ROLE_LABEL[role]) out.push(`<span class="badge">${ROLE_LABEL[role]}</span>`)
+  for (const type of Array.isArray(ev?.questionTypes) ? ev.questionTypes.slice(0, 4) : []) {
+    out.push(`<span class="tpill">${esc(type)}</span>`)
+  }
+  return out.join('')
+}
+
+function syMatches(row) {
+  const tokens = syState.filter.toLowerCase().split(/\s+/).filter((t) => t !== '')
+  if (tokens.length === 0) return true
+  const hay = `${row.topic ?? ''} ${row?.evidence?.reason ?? ''}`.toLowerCase()
+  return tokens.every((t) => hay.includes(t))
 }
 
 function renderWeights() {
   const host = $('syList')
-  const rows = syState.weights
-  $('syEmpty').hidden = rows.length > 0
-  $('syCount').textContent = rows.length
-    ? `${rows.length} 条 · 3 档 ${rows.filter((r) => r.weight === 3).length} · 0 档 ${rows.filter((r) => r.weight === 0).length}`
+  const all = syState.weights
+  const rows = all.filter(syMatches)
+  const shown = rows.slice(0, syState.limit)
+  $('syEmpty').hidden = all.length > 0
+  $('syCount').textContent = all.length
+    ? `${all.length} 条 · 3 档 ${all.filter((r) => r.weight === 3).length} · 0 档 ${all.filter((r) => r.weight === 0).length}`
     : ''
-  host.innerHTML = rows.map((row) => {
+  const more = $('syMore')
+  more.hidden = rows.length <= shown.length
+  if (!more.hidden) {
+    more.querySelector('button').textContent = `显示更多（还有 ${rows.length - shown.length} 条）`
+  }
+  host.innerHTML = shown.map((row) => {
+    const locked = Number(row.locked ?? 0) === 1
     const stars = [0, 1, 2, 3].map((w) => `
       <button data-id="${esc(row.id)}" data-w="${w}" data-topic="${esc(row.topic)}"
               aria-pressed="${row.weight === w}" title="${WEIGHT_TEXT[w]}">${w}</button>`).join('')
+    const reason = String(row?.evidence?.reason ?? '')
     return `
-      <div class="wrow">
-        <div>
-          <div class="topic">${esc(row.topic)}</div>
-          <div class="src">${row.sourceType === 'ppt_extracted' ? 'AI 提取' : '手动'}</div>
+      <div class="wrow" data-id="${esc(row.id)}">
+        <div class="wmain">
+          <div class="topic">${esc(row.topic)}${locked ? '<span class="badge lock">锁定</span>' : ''}</div>
+          <div class="src">
+            <span class="badge">${esc(SOURCE_TEXT[row.sourceType] ?? row.sourceType ?? '')}</span>
+            ${syBadges(row)}
+          </div>
+          ${reason === '' ? '' : `<div class="why" hidden>${esc(reason)}</div>`}
         </div>
         <div class="stars" role="group" aria-label="${esc(row.topic)} 权重">${stars}</div>
-        <button class="del" data-del="${esc(row.id)}" title="删除这条">×</button>
+        <div class="wact">
+          ${reason === '' ? '' : '<button class="mini" data-why>理由</button>'}
+          ${row.unitId ? `<button class="mini" data-open data-unit="${esc(row.unitId)}">原文</button>` : ''}
+          <button class="mini" data-lock aria-pressed="${locked}"
+                  title="${locked ? '已锁定：AI 提取不会覆盖' : '锁定：挡住 AI 覆盖'}">${locked ? '🔒' : '🔓'}</button>
+          <button class="del" data-del="${esc(row.id)}" title="删除这条">×</button>
+        </div>
       </div>`
   }).join('')
 }
 
+function renderSources() {
+  const host = $('sySources')
+  const list = syState.sources
+  if (list.length === 0) {
+    host.innerHTML = '<p class="note" style="margin: 0">本科还没有可提取的资料，先去「资料」页导入。</p>'
+    return
+  }
+  host.innerHTML = list.map((s) => {
+    const role = ROLE_LABEL[s.docRole] ?? s.docRole ?? ''
+    const badges = [
+      s.isExplicitOutline ? '<span class="badge exam">显式考纲</span>' : '',
+      s.docRole === 'exam_sample' ? '<span class="badge exam">真题</span>' : '',
+    ].join('')
+    return `
+      <label class="srcrow">
+        <input type="checkbox" data-src="${esc(s.id)}" ${syState.selected.has(s.id) ? 'checked' : ''} />
+        <span class="t">${esc(s.title)}</span>
+        <span class="m">${esc(role)} · ${Number(s.unitCount ?? 0)} 单元 · ${Number(s.charCount ?? 0)} 字</span>
+        ${badges}
+      </label>`
+  }).join('')
+}
+
+function renderCoverage() {
+  const c = syState.coverage
+  const box = $('syCover')
+  if (!c || !(Number(c.unitTotal) > 0)) { box.hidden = true; return }
+  box.hidden = false
+  const pct = Math.round(Number(c.ratio ?? 0) * 100)
+  $('syCoverText').textContent = `已锚定 ${c.covered}/${c.unitTotal} 个单元（${pct}%）`
+  $('syCoverFill').style.width = `${Math.min(100, Math.max(0, pct))}%`
+  const miss = Array.isArray(c.missing) ? c.missing : []
+  const total = Number(c.missingTotal ?? miss.length)
+  $('syMissToggle').hidden = miss.length === 0
+  $('syMissToggle').textContent = `未覆盖 ${total} 个 ▾`
+  $('syMissFill').hidden = miss.length === 0
+  $('syMissFill').textContent = `全部补 2 档（${miss.length}）`
+  $('syMissList').innerHTML = miss
+    .map((u) => `<li data-unit="${esc(u.unitId)}">
+      <span class="mt" title="点标题查看资料原文">${esc(u.title ?? u.unitId)}</span>
+      <button class="mini" data-fill="${esc(u.unitId)}" data-name="${esc(u.title ?? u.unitId)}">补 2 档</button>
+    </li>`)
+    .join('')
+}
+
+async function loadSources() {
+  if (!state.subjectId) { syState.sources = []; syState.coverage = null; renderSources(); renderCoverage(); return }
+  try {
+    const res = await api(`syllabus/sources?subject=${encodeURIComponent(state.subjectId)}&phase=${encodeURIComponent(syState.phase)}`)
+    syState.sources = res.sources ?? []
+    syState.coverage = res.coverage ?? null
+    // 默认勾选：样卷 / 课件 / 显式考纲笔记。教材整本太长，留给导师分批读。
+    const keep = new Set([...syState.selected].filter((id) => syState.sources.some((s) => s.id === id)))
+    if (keep.size === 0) {
+      for (const s of syState.sources) {
+        const picked = s.docRole === 'exam_sample' || s.docRole === 'slides' ||
+          (s.docRole === 'notes' && s.isExplicitOutline)
+        if (picked) keep.add(s.id)
+      }
+    }
+    syState.selected = keep
+    renderSources()
+    renderCoverage()
+  } catch (error) {
+    $('sySources').innerHTML = `<p class="note" style="margin: 0">资料清单读取失败：${esc(error.message)}</p>`
+  }
+}
+
 async function loadSyllabus() {
-  if (!state.subjectId) { syState.weights = []; renderWeights(); return }
+  if (!state.subjectId) {
+    syState.weights = []
+    syState.sources = []
+    syState.coverage = null
+    renderWeights()
+    renderSources()
+    renderCoverage()
+    return
+  }
   await loadAiStatus()
   const res = await api(`ai/weights?subject=${encodeURIComponent(state.subjectId)}&phase=${syState.phase}`)
   syState.weights = res.weights ?? []
   renderWeights()
+  await loadSources()
 }
 
 /** 打星：同一知识点换档用 upsert，天然幂等。 */
@@ -1349,23 +1490,71 @@ async function setWeight(topic, weight, id) {
   }
 }
 
+// 未覆盖单元「一键补录为 2 档」：走既有的手动打分接口，落库即 `manual` + `locked = 1`。
+async function fillMissing(items) {
+  const list = items.filter((it) => String(it?.name ?? '').trim() !== '')
+  if (syState.busy || list.length === 0) return
+  syState.busy = true
+  $('syMissFill').disabled = true
+  try {
+    await api('ai/weights', {
+      method: 'POST',
+      body: {
+        subjectId: state.subjectId,
+        phase: syState.phase,
+        items: list.map((it) => ({ topic: String(it.name).trim(), weight: 2, unitId: String(it.unitId ?? '') })),
+      },
+    })
+    toast(`已补录 ${list.length} 条为 2 档`)
+    await loadSyllabus()
+  } catch (error) {
+    toast(error.message, true)
+  } finally {
+    syState.busy = false
+    $('syMissFill').disabled = false
+  }
+}
+
+async function toggleLock(id) {
+  if (syState.busy) return
+  const row = syState.weights.find((r) => r.id === id)
+  if (!row) return
+  const locked = !(Number(row.locked ?? 0) === 1)
+  syState.busy = true
+  try {
+    await api('ai/weights/lock', {
+      method: 'POST',
+      body: { subjectId: state.subjectId, phase: syState.phase, id, locked },
+    })
+    row.locked = locked ? 1 : 0
+    renderWeights()
+  } catch (error) {
+    toast(error.message, true)
+  } finally {
+    syState.busy = false
+  }
+}
+
+/** 提取：先要 Diff（dryRun），人点「确认应用」才落库。 */
 async function runExtract() {
   if (!state.subjectId) { toast('先选学科', true); return }
+  if (syState.selected.size === 0) { toast('至少勾一份资料（提取设置里）', true); return }
   $('syExtract').disabled = true
-  syLog('正在读资料大纲并请求模型…（大资料可能需要 1–2 分钟）')
+  syLog('正在读资料并请求模型…（大资料可能要 1–3 分钟）')
   try {
     const res = await api('ai/weights/extract', {
       method: 'POST',
-      body: { subjectId: state.subjectId, phase: syState.phase },
+      body: {
+        subjectId: state.subjectId,
+        phase: syState.phase,
+        resourceIds: [...syState.selected],
+        userHint: $('syHint').value.trim(),
+        dryRun: true,
+      },
     })
-    if (res.ok) {
-      syLog(`✔ 提取 ${res.written} 条（${res.model}${res.source === 'text' ? ' · 文本考纲' : ''}）${res.truncated ? ' · 大纲超长已截断' : ''}`)
-      toast('提取完成')
-      await loadSyllabus()
-    } else {
-      syLog(`✘ ${res.reason}`)
-      toast(res.reason, true)
-    }
+    openDiff('extract', res)
+    const sum = res.summary ?? {}
+    syLog(`预览：新增 ${sum.added ?? 0} · 升档 ${sum.upgraded ?? 0} · 降档 ${sum.downgraded ?? 0} · 不变 ${sum.unchanged ?? 0} · 锁定保持 ${sum.keptManual ?? 0}`)
   } catch (error) {
     syLog(`✘ ${error.message}`)
     toast(error.message, true)
@@ -1374,28 +1563,137 @@ async function runExtract() {
   }
 }
 
+/** 起草：离线规则给建议权重，同样先预览。 */
 async function runDraft() {
   if (!state.subjectId) { toast('先选学科', true); return }
   $('syDraft').disabled = true
-  syLog('正在按资料标题起草…')
+  syLog('正在按单元证据起草（离线规则）…')
   try {
     const res = await api('ai/weights/draft', {
       method: 'POST',
-      body: { subjectId: state.subjectId, phase: syState.phase },
+      body: { subjectId: state.subjectId, phase: syState.phase, dryRun: true },
     })
-    if (res.ok) {
-      syLog(`✔ 起草 ${res.written} 条，全部标为 2 档，请逐条打星`)
-      toast('起草完成')
-      await loadSyllabus()
-    } else {
-      syLog(`✘ ${res.reason}`)
-      toast(res.reason, true)
-    }
+    openDiff('draft', res)
+    syLog(`预览：起草 ${(res.items ?? []).length} 条建议权重，确认后写入并标为「手动」`)
   } catch (error) {
     syLog(`✘ ${error.message}`)
     toast(error.message, true)
   } finally {
     $('syDraft').disabled = false
+  }
+}
+
+function openDiff(mode, res) {
+  const rows = mode === 'extract'
+    ? (res.diff ?? []).map((r) => ({
+        unitId: String(r.unitId ?? ''),
+        topic: String(r.topic ?? ''),
+        before: r.before === null || r.before === undefined ? null : Number(r.before),
+        after: Number(r.after ?? 2),
+        status: String(r.status ?? 'added'),
+        locked: Boolean(r.locked),
+        reason: String(r.reason ?? r?.evidence?.reason ?? ''),
+        evidence: r.evidence ?? null,
+      }))
+    : (res.items ?? []).map((it) => ({
+        unitId: String(it.unitId ?? ''),
+        topic: String(it.topicName ?? it.topic ?? ''),
+        before: null,
+        after: Number(it.weight ?? 2),
+        status: it.preserved ? 'keptManual' : 'added',
+        locked: Boolean(it.preserved),
+        reason: String(it.reason ?? ''),
+        evidence: it.evidence ?? {
+          reason: it.reason ?? '',
+          questionTypes: it.questionTypes ?? [],
+          examHits: it.examHits ?? 0,
+          confidence: it.confidence ?? null,
+        },
+      }))
+  syState.pending = { mode, source: String(res.source ?? ''), rows }
+  // 默认勾掉「锁定保持」与「建议跳过」：它们勾上也没有意义。
+  syState.chosen = new Set(rows
+    .map((r, i) => (r.status === 'keptManual' || r.status === 'suggestSkip' ? -1 : i))
+    .filter((i) => i >= 0))
+  $('syDiffTitle').textContent = mode === 'extract' ? '新权重比对' : '起草建议'
+  const sum = res.summary ?? {}
+  $('syDiffSum').textContent = mode === 'extract'
+    ? `新增 ${sum.added ?? 0} · 升档 ${sum.upgraded ?? 0} · 降档 ${sum.downgraded ?? 0} · 不变 ${sum.unchanged ?? 0} · 锁定保持 ${sum.keptManual ?? 0}${res.truncated ? ' · 大纲超长已截断' : ''}`
+    : `离线规则起草 ${rows.length} 条，确认后写入「手动」层`
+  $('syDiffAllow').checked = false
+  $('syDiffModal').hidden = false
+  renderDiff()
+}
+
+function renderDiff() {
+  const host = $('syDiffList')
+  const rows = syState.pending?.rows ?? []
+  if (rows.length === 0) {
+    host.innerHTML = '<p class="note" style="margin: 0">没有比对结果：这份资料可能没读到单元，或模型没给出可用知识点。</p>'
+    $('syDiffApply').textContent = '确认应用'
+    return
+  }
+  host.innerHTML = rows.map((r, i) => {
+    const move = r.before === null ? `无 → ${r.after}` : `${r.before} → ${r.after}`
+    return `
+      <label class="drow${r.status === 'keptManual' ? ' dim' : ''}">
+        <input type="checkbox" data-i="${i}" ${syState.chosen.has(i) ? 'checked' : ''} />
+        <span class="t">${esc(r.topic)}</span>
+        <span class="mv">${esc(move)}</span>
+        <span class="badge st-${esc(r.status)}">${esc(DIFF_TEXT[r.status] ?? r.status)}</span>
+        ${r.reason === '' ? '' : `<span class="why">${esc(r.reason)}</span>`}
+      </label>`
+  }).join('')
+  $('syDiffApply').textContent = `确认应用（${syState.chosen.size} 项）`
+}
+
+function closeDiff() {
+  $('syDiffModal').hidden = true
+  syState.pending = null
+  syState.chosen = new Set()
+}
+
+async function applyDiff() {
+  const pending = syState.pending
+  if (!pending) return
+  const items = pending.rows
+    .map((r, i) => ({ ...r, i }))
+    .filter((r) => syState.chosen.has(r.i))
+    .map((r) => ({
+      unitId: r.unitId,
+      topic: r.topic,
+      weight: r.after,
+      evidence: {
+        reason: r.reason,
+        questionTypes: r.evidence?.questionTypes ?? [],
+        examHits: r.evidence?.examHits ?? 0,
+        confidence: r.evidence?.confidence ?? null,
+        docRole: r.evidence?.docRole ?? '',
+        cues: r.evidence?.cues ?? [],
+      },
+    }))
+  if (items.length === 0) { toast('一条都没勾', true); return }
+  $('syDiffApply').disabled = true
+  try {
+    const res = await api('ai/weights/apply-diff', {
+      method: 'POST',
+      body: {
+        subjectId: state.subjectId,
+        phase: syState.phase,
+        items,
+        allowOverrideManual: $('syDiffAllow').checked,
+        // 大纲模式沿用旧口径（ppt_extracted）；证据模式按行自动分 exam_mapped / multi_extracted。
+        sourceType: pending.source === 'outline' ? 'ppt_extracted' : pending.mode === 'draft' ? 'manual' : '',
+      },
+    })
+    closeDiff()
+    syLog(`✔ 写入 ${res.written ?? 0} 条，跳过 ${res.skipped ?? 0} 条`)
+    toast('权重已更新')
+    await loadSyllabus()
+  } catch (error) {
+    toast(error.message, true)
+  } finally {
+    $('syDiffApply').disabled = false
   }
 }
 
@@ -1426,10 +1724,69 @@ async function addTopic() {
   } catch (error) { toast(error.message, true) }
 }
 
+/** 「原文」：跳到资料页并定位这条权重锚定的单元。 */
+async function openUnitSource(unitId) {
+  try {
+    if (!syState.unitIndex) {
+      const tree = await api(`study/tree?subject=${encodeURIComponent(state.subjectId)}&phase=${syState.phase}`)
+      const index = new Map()
+      for (const res of tree.resources ?? []) {
+        for (const u of res.units ?? []) index.set(String(u.id), String(res.id))
+      }
+      syState.unitIndex = index
+    }
+    const resourceId = syState.unitIndex.get(String(unitId))
+    if (!resourceId) { toast('这条权重还没锚定到具体单元', true); return }
+    switchTab('docs')
+    await loadResources()
+    const resource = state_docs.resources.find((r) => r.id === resourceId)
+    if (!resource) { toast('找不到所属资料（可能已归档）', true); return }
+    await selectResource(resource)
+    const li = document.querySelector(`#unitList li[data-unit="${CSS.escape(String(unitId))}"]`)
+    if (!li) { toast('单元列表里没找到它（可能已被合并）', true); return }
+    li.scrollIntoView({ block: 'center' })
+    li.click()
+  } catch (error) {
+    toast(error.message, true)
+  }
+}
+
 $('syPhase').addEventListener('change', (event) => {
   syState.phase = event.target.value
+  syState.unitIndex = null
+  syState.limit = 200
   syLog('')
   loadSyllabus().catch((e) => toast(e.message, true))
+})
+$('syConfigToggle').addEventListener('click', () => {
+  const box = $('syConfig')
+  const show = box.hidden
+  box.hidden = !show
+  $('syConfigToggle').setAttribute('aria-expanded', String(show))
+  $('syConfigToggle').textContent = show ? '提取设置 ▴' : '提取设置 ▾'
+  if (show) loadSources().catch((e) => toast(e.message, true))
+})
+$('sySources').addEventListener('change', (event) => {
+  const box = event.target.closest('input[data-src]')
+  if (!box) return
+  if (box.checked) syState.selected.add(box.dataset.src)
+  else syState.selected.delete(box.dataset.src)
+})
+$('syMissToggle').addEventListener('click', () => {
+  const list = $('syMissList')
+  list.hidden = !list.hidden
+  const total = Number(syState.coverage?.missingTotal ?? (syState.coverage?.missing ?? []).length)
+  $('syMissToggle').textContent = `${list.hidden ? '未覆盖' : '收起'} ${total} 个 ${list.hidden ? '▾' : '▴'}`
+})
+$('syMissList').addEventListener('click', (event) => {
+  const fill = event.target.closest('button[data-fill]')
+  if (fill) { fillMissing([{ name: fill.dataset.name, unitId: fill.dataset.fill }]).catch((e) => toast(e.message, true)); return }
+  const li = event.target.closest('li[data-unit]')
+  if (li) openUnitSource(li.dataset.unit).catch((e) => toast(e.message, true))
+})
+$('syMissFill').addEventListener('click', () => {
+  const items = (syState.coverage?.missing ?? []).map((u) => ({ name: u.title ?? u.unitId, unitId: u.unitId }))
+  fillMissing(items).catch((e) => toast(e.message, true))
 })
 $('syExtract').addEventListener('click', () => runExtract())
 $('syDraft').addEventListener('click', () => runDraft())
@@ -1443,12 +1800,46 @@ $('syList').addEventListener('click', (event) => {
     setWeight(star.dataset.topic, Number(star.dataset.w), star.dataset.id)
     return
   }
+  const lock = event.target.closest('button[data-lock]')
+  if (lock) { toggleLock(lock.closest('.wrow').dataset.id); return }
+  const why = event.target.closest('button[data-why]')
+  if (why) {
+    const box = why.closest('.wrow').querySelector('.why')
+    if (box) box.hidden = !box.hidden
+    return
+  }
+  const open = event.target.closest('button[data-open]')
+  if (open) { openUnitSource(open.dataset.unit).catch((e) => toast(e.message, true)); return }
   const del = event.target.closest('button[data-del]')
   if (del) {
     api('ai/weights/delete', { method: 'POST', body: { id: del.dataset.del } })
       .then(() => loadSyllabus())
       .catch((e) => toast(e.message, true))
   }
+})
+
+$('syFilter').addEventListener('input', (event) => {
+  syState.filter = event.target.value
+  syState.limit = 200
+  renderWeights()
+})
+$('syMore').addEventListener('click', () => {
+  syState.limit += 200
+  renderWeights()
+})
+
+$('syDiffList').addEventListener('change', (event) => {
+  const box = event.target.closest('input[data-i]')
+  if (!box) return
+  const i = Number(box.dataset.i)
+  if (box.checked) syState.chosen.add(i)
+  else syState.chosen.delete(i)
+  $('syDiffApply').textContent = `确认应用（${syState.chosen.size} 项）`
+})
+$('syDiffApply').addEventListener('click', () => applyDiff())
+$('syDiffCancel').addEventListener('click', () => closeDiff())
+$('syDiffModal').addEventListener('click', (event) => {
+  if (event.target === $('syDiffModal')) closeDiff()
 })
 
 /* ── 自学（M2.3）：树 → 讲义 → 出卡 → 费曼 ─────────────── */

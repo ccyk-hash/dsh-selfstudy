@@ -82,6 +82,19 @@ for (const [unitId, topic, weight] of weightRows) {
     .run(`tw_${unitId}`, SUB, 'final', unitId, topic, weight, 'manual', T)
 }
 
+/* S3.1：给 `u_high` 挂上真题证据——「机理题」×2、「计算题」×1，exam_score 8。
+   蓝图必须把这份题型画像带到章节说明里。 */
+db.prepare(`UPDATE topic_weights SET evidence_json = ?, exam_score = ? WHERE id = ?`).run(
+  JSON.stringify({
+    reason: '真题命中 2 道机理、1 道计算',
+    questionTypes: ['机理题', '机理题', '计算题'],
+    examHits: 3,
+    confidence: 0.9,
+  }),
+  8,
+  'tw_u_high',
+)
+
 /* 卡片：每章若干张，覆盖三种 kind */
 const CARD_CHAPTERS = {
   '第9章_糖类': { n: 12, kinds: ['def', 'def', 'term', 'fact'] },
@@ -400,6 +413,42 @@ section('⑩ 非法输入')
   const n = db.prepare("SELECT COUNT(*) AS n FROM study_exams WHERE subject_id = 'zero'").get().n
   if (n === 0) ok('失败路径没有写库')
   else bad('失败路径没有写库', `n=${n}`)
+}
+
+/* ───────────────── ⑪ 真题题型倾斜（S3.1） ───────────────── */
+section('⑪ 真题题型倾斜')
+{
+  const bp = examLib.buildBlueprint(db, { subjectId: SUB, phase: 'final', total: 20 })
+  const high = bp.sections.find((s) => s.chapter === '第9章_糖类')
+  const mid = bp.sections.find((s) => s.chapter === '第3章_蛋白质')
+
+  if (high && high.examScore === 8 && high.evidences === 1) ok('章节聚合 exam_score 与证据条数', `examScore=${high?.examScore}`)
+  else bad('章节聚合 exam_score 与证据条数', JSON.stringify({ examScore: high?.examScore, evidences: high?.evidences }))
+
+  const types = (high?.questionTypes ?? []).map((t) => `${t.type}×${t.count}`)
+  if (types.join(',') === '机理题×2,计算题×1') ok('题型频次降序聚合', types.join(','))
+  else bad('题型频次降序聚合', types.join(','))
+
+  if (String(high?.promptHint ?? '').includes('机理题') && String(high?.promptHint ?? '').includes('计算题')) {
+    ok('章节说明带出高频题型', high.promptHint)
+  } else {
+    bad('章节说明带出高频题型', String(high?.promptHint))
+  }
+
+  const hint = (bp.examHints ?? []).find((h) => h.chapter === '第9章_糖类')
+  if (hint && hint.examScore === 8) ok('蓝图汇总 examHints 含该章')
+  else bad('蓝图汇总 examHints 含该章', JSON.stringify(bp.examHints))
+
+  // 没有证据的章节不能凭空长题型。
+  if ((mid?.questionTypes ?? []).length === 0 && String(mid?.promptHint ?? '') === '' && mid?.examScore === 0) {
+    ok('无证据章节不带题型提示')
+  } else {
+    bad('无证据章节不带题型提示', JSON.stringify({ types: mid?.questionTypes, hint: mid?.promptHint, s: mid?.examScore }))
+  }
+
+  // 老公式不动：score 仍然只由权重 × 错题系数决定。
+  if (high && Math.abs(high.score - high.weight * high.mistakeFactor) < 1e-9) ok('score 公式未被证据改写')
+  else bad('score 公式未被证据改写', String(high?.score))
 }
 
 /* ───────────────── 收尾 ───────────────── */

@@ -562,3 +562,79 @@ figure.shot figcaption { font-size: 11.5px; color: var(--muted); margin-top: 4px
 .lesbody blockquote { margin: 10px 0; padding: 6px 12px; border-left: 3px solid var(--line); color: var(--muted); }
 .lesfeyn { margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 12.5px; }
 .lesfeyn .lv { font-weight: 650; }
+
+/* ── 考纲工作台（S3.2）：证据徽章 / 覆盖仪表 / 比对弹窗 ──────── */
+.badge {
+  display: inline-block; padding: 1px 6px; border-radius: 999px;
+  border: 1px solid var(--line); font-size: 10.5px; line-height: 1.5;
+  color: var(--muted); white-space: nowrap;
+}
+.badge.exam { border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: var(--warn-soft); color: var(--warn); }
+.badge.lock { margin-left: 6px; border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.badge.off { opacity: .6; }
+.badge.st-added, .badge.st-upgraded { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
+.badge.st-downgraded { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+.badge.st-keptManual, .badge.st-suggestSkip { opacity: .75; }
+.tpill {
+  display: inline-block; padding: 0 6px; border-radius: 999px;
+  background: var(--line-soft); color: var(--muted); font-size: 10.5px; white-space: nowrap;
+}
+
+.wrow .wmain { min-width: 0; }
+.wrow .src { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+.wrow .why { margin-top: 5px; font-size: 11.5px; color: var(--muted); line-height: 1.55; word-break: break-word; }
+.wrow .wact { display: flex; gap: 4px; align-items: center; }
+.wrow .wact .mini { padding: 2px 7px; font-size: 11px; }
+.wrow .wact .mini[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+.sycfg {
+  margin: 0 0 10px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--line-soft);
+}
+.srclist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; max-height: 190px; overflow: auto; }
+.srcrow {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  min-width: 0; font-size: 12px; cursor: pointer;
+}
+.srcrow input { margin: 0; }
+.srcrow .t { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srcrow .m { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.srcrow.off { opacity: .6; }
+
+.cover { margin: 0 0 10px; }
+.coverhead { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.coverbar { height: 6px; border-radius: 999px; background: var(--line-soft); overflow: hidden; margin-top: 6px; }
+.coverbar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 999px; transition: width .25s ease; }
+.misslist {
+  margin: 8px 0 0; padding: 0; list-style: none; max-height: 150px; overflow: auto;
+  display: grid; gap: 3px; font-size: 12px;
+}
+.misslist li {
+  display: flex; gap: 6px; align-items: center; min-width: 0;
+  padding: 3px 7px; border-radius: 6px; background: var(--line-soft);
+}
+.misslist li .mt {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.misslist li button.mini { flex: 0 0 auto; }
+
+.modal .sheet.sy-sheet { width: min(680px, 100%); }
+.modalchk { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+.dlist { display: grid; gap: 2px; max-height: 46vh; overflow: auto; margin: 8px 0 4px; }
+.drow {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px;
+  align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--line); font-size: 12px;
+}
+.drow:last-child { border-bottom: none; }
+.drow .t { overflow: hidden; text-overflow: ellipsis; }
+.drow .mv { font: 11px/1 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); white-space: nowrap; }
+.drow .why { grid-column: 2 / -1; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.drow.dim { opacity: .7; }
+
+@media (max-width: 640px) {
+  .wrow { grid-template-columns: 1fr auto; row-gap: 6px; }
+  .wrow .wact { grid-column: 1 / -1; justify-content: flex-end; }
+  .srcrow .t { flex: 1 1 100%; min-width: 0; }
+  .drow { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .modal .sheet.sy-sheet { width: 100%; }
+}

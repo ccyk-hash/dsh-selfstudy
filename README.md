@@ -78,6 +78,26 @@ DeepSeek Harness（DSH）自学插件：分科金库、FSRS-5 复习流、错题
   兜住）。
   **移动端响应式与触控手势整体推迟到二期**，清单见
   [`docs/ROADMAP-PHASE2.md`](docs/ROADMAP-PHASE2.md)。
+- **M5.1 已完成（考纲升级 v2）**：把「考纲权重」从 AI 大纲提取扩成**证据挖掘 + 可审阅工作台 + 三模块联动**，
+  详见 [`docs/SYLLABUS-V2.md`](docs/SYLLABUS-V2.md)。
+  新增 `lib/syllabus-miner.js`：按 `weight(base 1 · cues ±1 · examHits +1 ⌈/3⌉ · unitCount +1)` 确定性地
+  把每份资料挖成 `{weight,signals,evidence,chapterKey}`，`chapterKey` 走 `chapterOf()` 同源规则，
+  负线索（「本章不考」「跳过」「略」）优先于正线索；挖矿优先用真检索（`searchDb`）给**样卷命中数**，
+  检索不可用时降级 `title_fallback` 并在 `meta.exam` 里写明 `degraded/reason`，绝不静默。
+  `topic_weights` 加 `v17` 三列：`evidence_json`（命中词元/题型/工具理由，`maxlen 96` 截断）、
+  `exam_score`（真题命中数）、`locked`（手动锁；提取与起草都不覆盖，除非显式 `allowOverrideManual`）。
+  前端「考纲」页重做：提取设置可折叠面板（资料勾选 / 字数与徽章 / 补充提示）、覆盖率条 +
+  「未覆盖 N 个」+ 逐条/一键「补 2 档」、`Diff` 审阅弹窗（原→新、新增/升档/降档/已锁定保持/建议跳过、
+  理由、逐条勾选、覆盖锁定开关）、行内证据徽章 + 预测题型 + 锁 + 星级 + 理由 + 「查看原文」。
+  **草稿先行**：AI 提取与离线起草都先 `dryRun` 出 diff、用户确认后才 `applyWeightDiff` 落库。
+  出卷侧联动：`chapterSnapshot()` 聚合 `exam_score/题型` 出 `examHints`，蓝图章节排序在权重相同时以
+  `exam_score` 破平，`weight × mistakeFactor` 老公式**一字未改**。
+  验收：`verify-syllabus-miner` 44 项、`verify-syllabus-e2e` 40 项（合成语料 72 unit / 4.5 万字全链路，
+  已进 CI）、`verify-routes` 16 项（真 HTTP）、`verify-ai` 76 / `verify-exam` 54 / `verify-phase` 27 /
+  `verify-course` 51 全绿；`ui-probe-s32` 在 1280×800 与 390×844 双视口零横向溢出、零控制台报错。
+  **修复一个静默降级缺陷**：`openSearchDb()` 返回 `{db,path}` 包装壳，`ai.js` 两处直接当 `DatabaseSync`
+  用，导致真实库上检索恒降级、真题命中恒为 0（修前 0 条 → 修后 18 条），同时补回
+  `mineUnitSignals` 丢弃的 `examHits`/`resourceIds`。
 - 后续按 M4 分阶段推进，每阶段合并回 `main` 并打 Tag。
 
 ## 已知问题
@@ -103,6 +123,7 @@ dsh-selfstudy/
 │   ├── stats.js      # M4.1 统计聚合：跨科总览、单科诊断、趋势/环形/柱/横条四类数据
 │   ├── search.js     # M4.2 bigram 切词 + BM25 倒排：建索引、增量、检索、版本闸门
 │   ├── export.js     # M4.3 数据逃生舱：CSV / Markdown / APKG / .tex 四种格式
+│   ├── syllabus-miner.js # M5.1 考纲证据挖掘：确定性权重 + 真题命中 + 章节键
 │   ├── zip.js        # M4.3 零依赖 ZIP 编解码（UTF-8 名 / CRC32 / store+deflate）
 │   └── text.js       # HTML→纯文本与截断（建索引与讲义共用同一套规则）
 ├── web/index.html    # 单文件前端（经同源 iframe 加载，天然 CSS 隔离）
@@ -123,6 +144,9 @@ dsh-selfstudy/
     ├── verify-stats.mjs    # M4.1 统计口径 79 项验收（与独立 SQL 逐项比对）
     ├── verify-search.mjs   # M4.2 检索 61 项验收（切词/BM25 复算/增量/废稿/删库重建/延迟）
     ├── verify-export.mjs   # M4.3 导出 82 项验收（--real 加跑真库共 89 项）
+    ├── verify-syllabus-miner.mjs # M5.1 挖矿规则 44 项验收（零 LLM、零网络）
+    ├── verify-syllabus-e2e.mjs   # M5.1 合成语料端到端 40 项（进 CI，<1s）
+    ├── verify-routes.mjs         # M5.1 路由 16 项（真 HTTP 打 serve-desk）
     ├── make-stats-demo.mjs # 造「有数据」的统计演示库（真库全待审，图表必然全空）
     ├── import-fixtures.mjs # 真实落盘导入（写 data/study.db 与 vault/）
     ├── serve-desk.mjs      # 本地夹具服务（不经 DSH 也能验收前端）
@@ -133,6 +157,7 @@ dsh-selfstudy/
     ├── ui-probe-m4.mjs     # M4.1 界面验收（四图重绘 / 换 scope / 表口径 / 零报错）
     ├── ui-probe-m42.mjs    # M4.2 界面验收（检索页 / 高亮 / 范围切换 / 重建 / 跳转 / 零报错）
     ├── ui-probe-m43.mjs    # M4.3 界面验收（四格式真下载 / BOM / APKG 签名 / 单科范围 / 零报错）
+    ├── ui-probe-s32.mjs    # M5.1 考纲工作台界面验收（1280/390 双视口零溢出 / 弹窗 / 锁 / 原文跳转）
     ├── shot-m3.mjs         # M3.1 交付截图
     ├── shot-m4.mjs         # M4.1 交付截图（含 390px 移动端溢出检查）
     ├── shot-search.mjs     # M4.2 检索页交付截图
@@ -176,6 +201,9 @@ node scripts/verify-agent.mjs     # M3.4：DOCX 解析入库 / 4 个 dsh-tools /
 node scripts/verify-stats.mjs     # M4.1：统计口径与独立 SQL 逐项比对
 node scripts/verify-search.mjs    # M4.2：切词 / BM25 复算 / 增量 / 废稿 / 删库重建 / 延迟
 node scripts/verify-export.mjs    # M4.3：ZIP 自证 / CSV BOM / APKG 结构 / 真编译（--real 加跑真实库）
+node scripts/verify-syllabus-miner.mjs  # M5.1：挖矿规则 / 负线索 / 章节键 / 真题命中（含真库 --real）
+node scripts/verify-syllabus-e2e.mjs    # M5.1：合成语料 72 unit 全链路（挖掘 → 提取 → 锁 → 落库 → 三模块）
+node scripts/verify-routes.mjs          # M5.1：真 HTTP 打 serve-desk，绕开 DSH 校验路由契约
 ```
 
 界面验收需要先起夹具服务（`node scripts/serve-desk.mjs --port 4199`），再：
@@ -187,6 +215,7 @@ node scripts/ui-probe-m3c.mjs --url http://127.0.0.1:4199/selfstudy/ --out D:/tm
 node scripts/ui-probe-m4.mjs  --url http://127.0.0.1:4199/selfstudy/
 node scripts/ui-probe-m42.mjs --url http://127.0.0.1:4199/selfstudy/
 node scripts/ui-probe-m43.mjs --url http://127.0.0.1:4199/selfstudy/
+node scripts/ui-probe-s32.mjs --url http://127.0.0.1:4199/selfstudy/ --out D:/tmp/ui-s32
 ```
 
 真库里 916 张卡全在 `pending`，统计页的图表必然全空（这是「没数据不说谎」）。
