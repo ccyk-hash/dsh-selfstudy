@@ -27,6 +27,8 @@ import {
 import { join, relative, dirname, basename, extname, sep } from 'node:path'
 
 import { openStudyDb, openSearchDb, transact, countRows } from '../lib/db.js'
+// Phase 4.3 门禁：遗留迁移同样不许把归档资源、噪声正面、带问号的 note/term 塞进库。
+import { checkCard, coerceKind, cardIdentity } from '../lib/card-guard.js'
 
 // ───────────────────────────────────────────── arguments
 
@@ -431,31 +433,52 @@ function main() {
 
       let attributed = 0
       let orphan = 0
+      let archivedSkipped = 0
+      let dedupSkipped = 0
+      let rejected = 0
+      const seenIdentity = new Set()
       for (const c of cards) {
         const srcAbs = c.src ? join(SOURCE_ROOT, c.src).replaceAll('\\', '/') : ''
         const res = srcAbs ? resKey.get(`${c.subjectId}|${srcAbs}`) : undefined
+        // 门禁①：已归档资源的卡不再进库。
+        if (res && res.status === 'archived') { archivedSkipped++; continue }
+        // 门禁②：完全重复（学科 + 正面 + 背面）只留第一张。
+        const ident = cardIdentity(c.subjectId ?? c.subj, c.front, c.back)
+        if (seenIdentity.has(ident)) { dedupSkipped++; continue }
+        seenIdentity.add(ident)
         if (res) attributed++
         else orphan++
+        // 门禁③④：噪声正面 / 过短 / 带问号却标成 term·note。
+        const verdict = checkCard({ front: c.front, back: c.back, kind: c.kind, enforceLength: true })
+        const audit = verdict.ok ? 'pending' : 'rejected'
+        if (!verdict.ok) rejected++
         insCard.run(
-          c.id, c.subj, c.chap, c.src, c.kind, c.front, c.back, c.tag, c.extra,
+          c.id, c.subj, c.chap, c.src, coerceKind(c.front, c.kind), c.front, c.back, c.tag, c.extra,
           0, 0, 0, 0, 0, 0, 0, 0,
-          c.subjectId, res ? res.id : '', res ? unitOf.get(res.id) ?? '' : '', c.difficulty, c.tags, 'pending',
+          c.subjectId, res ? res.id : '', res ? unitOf.get(res.id) ?? '' : '', c.difficulty, c.tags, audit,
         )
       }
 
       // ── assertions that gate the phase, checked inside the transaction
       const total = countRows(db, 'cards')
       const pending = db.prepare("SELECT COUNT(*) n FROM cards WHERE audit='pending'").get().n
+      const rejectedRows = db.prepare("SELECT COUNT(*) n FROM cards WHERE audit='rejected'").get().n
       const badSubject = db.prepare(
         'SELECT COUNT(*) n FROM cards c LEFT JOIN subjects s ON s.id = c.subject_id WHERE s.id IS NULL',
       ).get().n
-      if (total !== cards.length) throw new Error(`card count mismatch: ${total} != ${cards.length}`)
-      if (Number(pending) !== cards.length) throw new Error(`audit mismatch: ${pending} != ${cards.length}`)
+      const migrated = cards.length - archivedSkipped - dedupSkipped
+      if (total !== migrated) throw new Error(`card count mismatch: ${total} != ${migrated}`)
+      if (Number(pending) + Number(rejectedRows) !== migrated) {
+        throw new Error(`audit mismatch: ${pending}+${rejectedRows} != ${migrated}`)
+      }
       if (Number(badSubject) !== 0) throw new Error(`${badSubject} cards point at unknown subjects`)
 
       plan.assertions = {
         cardsTotal: Number(total),
         auditPending: Number(pending),
+        auditRejected: Number(rejectedRows),
+        cardsSkippedArchived: archivedSkipped,
+        cardsSkippedDuplicate: dedupSkipped,
         subjectOrphans: Number(badSubject),
         cardsWithResource: attributed,
         cardsWithoutResource: orphan,

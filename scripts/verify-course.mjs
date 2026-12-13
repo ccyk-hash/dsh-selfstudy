@@ -146,10 +146,13 @@ const aiScope = (llm) => fakeScope({
 const OFFLINE = fakeScope({})
 
 /** 造 N 张卡的模型答复。 */
-function cardsAnswer(n) {
+// `tag` 让不同课节的夹具正面互不相同——入库门禁按
+// `(subject, front, back)` 全局判重（runbook 4.3 第②条），共用一套正面会被判重。
+function cardsAnswer(n, tag = '') {
+  const label = tag ? `${tag} ` : ''
   const rows = Array.from({ length: n }, (_, i) => ({
-    front: `问题 ${i + 1}：这一节的第 ${i + 1} 个考点是什么？`,
-    back: `答案 ${i + 1}：因为 A 所以 B，注意 C。`,
+    front: `问题 ${label}${i + 1}：这一节的第 ${i + 1} 个考点是什么？`,
+    back: `答案 ${label}${i + 1}：因为 A 所以 B，注意 C。`,
     kind: 'qa',
     difficulty: 2,
   }))
@@ -303,7 +306,7 @@ section('③b HTML 单元摘录不含标签与 CSS')
 /* ───────────────── ④ 出卡张数 ───────────────── */
 section('④ 出卡张数按权重区间')
 {
-  const llm = fakeLlmSequence([cardsAnswer(7), cardsAnswer(7), cardsAnswer(2)])
+  const llm = fakeLlmSequence([cardsAnswer(7, 'deep'), cardsAnswer(7, 'deep'), cardsAnswer(2, 'skim')])
   const scope = aiScope(llm)
 
   // 3 档：先给 7 张（合规），一次命中
