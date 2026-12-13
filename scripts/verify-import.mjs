@@ -299,10 +299,12 @@ async function main() {
     server.close()
 
     // ── ⑧ 收尾守恒
+    // --fast 跳过 ① textbook，所以这里少一条记录、少一条 canonical。
+    // 期望值必须跟着模式走，否则门禁永远是红的，退出码就失去意义。
     const finalRows = listResources(db, { subjectId: 'math', includeArchived: true })
-    check('㉜ math 学科共有 5 条资料记录', finalRows.length === 5, String(finalRows.length))
-    check('㉝ 其中 canonical 3 条',
-      finalRows.filter((r) => r.status === 'canonical').length === 3,
+    check(`㉜ math 学科共有 ${FAST ? 4 : 5} 条资料记录`, finalRows.length === (FAST ? 4 : 5), String(finalRows.length))
+    check(`㉝ 其中 canonical ${FAST ? 2 : 3} 条`,
+      finalRows.filter((r) => r.status === 'canonical').length === (FAST ? 2 : 3),
       finalRows.map((r) => r.status).join(' '))
   } finally {
     try { db.close() } catch { /* closed */ }

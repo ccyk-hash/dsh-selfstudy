@@ -29,8 +29,9 @@ import {
 } from '../lib/study.js'
 import {
   CONFLICT_ACTIONS, DOC_ROLES, listResources, listResourceUnits,
-  planImport, repairVaultPointers,
+  planImport, repairVaultPointers, commitImport,
 } from '../lib/importer.js'
+import { startImportJob, getImportJob } from '../lib/import-jobs.js'
 import {
   aiStatus, listTopicWeights, upsertTopicWeights, deleteTopicWeights,
   extractTopicWeights, draftWeightsFromOutline,
@@ -66,6 +67,13 @@ const PORT = Number(argOf('--port', '4180'))
 const SOURCE = resolve(argOf('--db', 'D:/dsh/selfstudy/data/study.db'))
 /** MinerU 可执行文件；预检要报「MinerU 是否可用」，因此从这里透传。 */
 const MINERU = argOf('--mineru', 'D:/dsh/selfstudy/mineru/.venv/Scripts/mineru-kit.exe')
+/**
+ * MinerU 的模型/缓存目录（`MINERU_HOME`）。
+ *
+ * 不传也能跑，但本机模型放在非默认位置时，`mineru-kit` 会以为没有模型、当场
+ * 重下几个 GB——一次导入的耗时从分钟级变成小时级，看起来像「卡死」。
+ */
+const MINERU_HOME = argOf('--mineru-home', process.env.MINERU_HOME ?? '')
 
 const MIME = new Map(Object.entries({
   '.html': 'text/html; charset=utf-8',
@@ -104,6 +112,38 @@ const { db } = openStudyDb(dir)
 const DATA_DIR = dir
 /** 金库根：与生产一致，`<dataDir>/vault`。夹具服务不复制它（201 MB 且只读）。 */
 const VAULT_ROOT = join(dirname(SOURCE), 'vault')
+
+/**
+ * 给导入任务用的开库器（T5），语义与宿主 `lib/index.js` 的同名函数一致。
+ *
+ * 夹具服务的 `db` 是常驻副本连接，任务不能借它：任务分三段跑（校验 → 无连接
+ * 解析 → 落盘），中间那段必须把 SQLite 单写者锁放开。所以这里每次现开一个
+ * 指向同一份副本库的新连接，用完即关。
+ *
+ * 落盘目录仍是 {@link VAULT_ROOT}（真实金库，只读语义由文件系统决定），登记
+ * 则写进临时副本库——夹具跑完删目录，真实 `study.db` 一个字节没动。
+ *
+ * @returns {Promise<{ db: any, close: () => void, vaultRoot: string, mineruPath: string, mineruHome: string }>}
+ */
+async function openVaultForJobs() {
+  const { db: conn } = openStudyDb(DATA_DIR)
+  let closed = false
+  return {
+    db: conn,
+    vaultRoot: VAULT_ROOT,
+    mineruPath: MINERU,
+    mineruHome: MINERU_HOME,
+    close() {
+      if (closed) return
+      closed = true
+      try {
+        conn.close()
+      } catch {
+        /* 关两次不值得报错 */
+      }
+    },
+  }
+}
 
 const sendJson = (res, status, payload) => {
   const body = JSON.stringify(payload)
@@ -303,8 +343,43 @@ const server = createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, docRoles: DOC_ROLES, conflictActions: CONFLICT_ACTIONS })
       }
       if (route === 'import/plan' && req.method === 'POST') {
-        const result = await planImport(db, { ...(await readJsonBody(req)), mineruPath: MINERU })
+        const result = await planImport(db, {
+          ...(await readJsonBody(req)), mineruPath: MINERU,
+        })
         return sendJson(res, result.ok === false ? 400 : 200, result)
+      }
+
+      // ── 导入提交与进度（T5）：与宿主 `lib/index.js` 逐字同构 ──────────────
+      //
+      // 之前这里只有 `import/plan`，用户在夹具界面点「导入」会在预检之后直接
+      // 撞 404。夹具与生产必须共用同一套 HTTP 契约，否则「界面上点得通」这句
+      // 话就没有意义。
+      if (route === 'import/commit' && req.method === 'POST') {
+        const body = await readJsonBody(req)
+
+        // 同步兼容分支：与宿主一样，必须由调用方显式声明 `wait: true`。
+        if (body?.wait === true) {
+          const result = await commitImport(db, {
+            ...body,
+            vaultRoot: VAULT_ROOT,
+            mineruPath: body.mineruPath || MINERU,
+            mineruHome: body.mineruHome || MINERU_HOME,
+          })
+          return sendJson(res, 200, result)
+        }
+
+        const started = await startImportJob(body, { openVault: openVaultForJobs })
+        return sendJson(res, 202, {
+          ok: true, jobId: started.jobId, status: started.status, reused: started.reused,
+        })
+      }
+
+      if (route === 'import/status' && isRead) {
+        const id = q.get('id') ?? ''
+        if (id === '') return sendJson(res, 400, { ok: false, error: '缺少 id 参数' })
+        const job = getImportJob(id)
+        if (!job) return sendJson(res, 404, { ok: false, error: `任务不存在：${id}` })
+        return sendJson(res, 200, { ok: true, job })
       }
       if (route === 'vault/repair' && req.method === 'POST') {
         const body = await readJsonBody(req)

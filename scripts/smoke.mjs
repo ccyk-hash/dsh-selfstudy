@@ -211,6 +211,13 @@ try {
   }
   if (payload.dataDirError === null) ok('config.json 可解析', captured ? '' : '')
   else bad('config.json 可解析', payload.dataDirError)
+  // T3: the field must always be a string, configured or not — a diagnostic
+  // ping that sometimes omits it is worse than one that answers ''.
+  if (typeof payload.mineruHome === 'string') {
+    ok('ping.mineruHome 是字符串', payload.mineruHome === '' ? '(未配置)' : payload.mineruHome)
+  } else {
+    bad('ping.mineruHome 是字符串', JSON.stringify(payload.mineruHome))
+  }
 } catch (error) {
   bad('HTTP 冒烟', error.message)
 }
