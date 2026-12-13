@@ -670,12 +670,16 @@ export async function applyDiff() {
       topic: r.topic,
       weight: r.after,
       evidence: {
-        reason: r.reason,
-        questionTypes: r.evidence?.questionTypes ?? [],
-        examHits: r.evidence?.examHits ?? 0,
+        reason: r.reason ? String(r.reason).slice(0, 200) : '',
+        questionTypes: Array.isArray(r.evidence?.questionTypes) ? r.evidence.questionTypes.slice(0, 4) : [],
+        examHits: Number(r.evidence?.examHits ?? 0) || 0,
+        examScore: Number(r.evidence?.examScore ?? r.evidence?.examScoreSum ?? r.evidence?.examHits ?? 0) || 0,
         confidence: r.evidence?.confidence ?? null,
         docRole: r.evidence?.docRole ?? '',
-        cues: r.evidence?.cues ?? [],
+        ...(r.evidence?.chapterSource ? { chapterSource: r.evidence.chapterSource } : {}),
+        cues: Array.isArray(r.evidence?.cues)
+          ? r.evidence.cues.slice(0, 3).map((c) => String(c).slice(0, 160))
+          : [],
       },
     }))
   if (items.length === 0) { toast('一条都没勾', true); return }

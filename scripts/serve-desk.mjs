@@ -21,9 +21,7 @@ import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 
 import { openStudyDb, openSearchDb } from '../lib/db.js'
-import { dispatchCoreRoute } from '../lib/routes.js'
-
-import { resolveVaultRequest } from '../lib/routes.js'
+import { dispatchCoreRoute, readJsonBody, resolveVaultRequest } from '../lib/routes.js'
 import {
   listSubjects, subjectDashboard, listCards, auditQueue, reviewQueue,
   reviewQueueDetailed, applyAudit, auditGroups, applyAuditByGroup, gradeCard, undoReview, reviewStreak,
@@ -43,7 +41,7 @@ import {
   completeLesson, WEIGHT_PHASES, DEPTH_LABEL, CARD_BAND, FEYNMAN_LABEL,
 } from '../lib/course.js'
 import {
-  saveUserImage, resolveUserImage, IMAGE_DIR, IMAGE_URL_PREFIX,
+  saveUserImage, resolveUserImage, IMAGE_DIR, IMAGE_URL_PREFIX, IMAGE_MAX_BYTES,
 } from '../lib/images.js'
 import { ensureDailyBackup, listBackups, BACKUP_DIR, BACKUP_KEEP } from '../lib/backup.js'
 import {
@@ -136,13 +134,6 @@ const sendFile = async (res, root, rel) => {
   createReadStream(target).pipe(res)
 }
 
-const readBody = async (req) => {
-  const chunks = []
-  for await (const c of req) chunks.push(c)
-  const text = Buffer.concat(chunks).toString('utf8')
-  return text.trim() ? JSON.parse(text) : {}
-}
-
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost')
   const path = url.pathname
@@ -178,7 +169,8 @@ const server = createServer(async (req, res) => {
         method: req.method,
         isRead,
         query: q,
-        readBody: () => readBody(req),
+        // 上限由 routes.js 按路由分级传入（默认 64 KiB），与宿主 lib/index.js 同口径。
+        readBody: (limit) => readJsonBody(req, limit),
         withStudyDb: async (fn) => fn(db),
         // `dataDir` 给的是**源**数据目录：金库（`<dataDir>/vault`）没复制到临时目录，
         // 传 DATA_DIR（临时库所在目录）会让所有 `readUnitBody` 找不到文件。
@@ -261,25 +253,26 @@ const server = createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, types: ERR_TYPES, threshold: CHAP_ALERT_THRESHOLD })
       }
       if (route === 'mistake/new' && req.method === 'POST') {
-        return sendJson(res, 200, { ok: true, ...createMistake(db, await readBody(req)) })
+        return sendJson(res, 200, { ok: true, ...createMistake(db, await readJsonBody(req)) })
       }
       if (route === 'mistake/update' && req.method === 'POST') {
-        return sendJson(res, 200, { ok: true, ...updateMistake(db, await readBody(req)) })
+        return sendJson(res, 200, { ok: true, ...updateMistake(db, await readJsonBody(req)) })
       }
       if (route === 'mistake/delete' && req.method === 'POST') {
-        return sendJson(res, 200, { ok: true, ...deleteMistake(db, await readBody(req)) })
+        return sendJson(res, 200, { ok: true, ...deleteMistake(db, await readJsonBody(req)) })
       }
       if (route === 'mistake/note' && req.method === 'POST') {
-        return sendJson(res, 200, { ok: true, ...setMistakeNote(db, await readBody(req)) })
+        return sendJson(res, 200, { ok: true, ...setMistakeNote(db, await readJsonBody(req)) })
       }
       if (route === 'mistake/explain' && req.method === 'POST') {
-        return sendJson(res, 200, await explainMistake(db, null, await readBody(req)))
+        return sendJson(res, 200, await explainMistake(db, null, await readJsonBody(req)))
       }
       if (route === 'mistake/to-card' && req.method === 'POST') {
-        return sendJson(res, 200, { ok: true, ...mistakeToCard(db, await readBody(req)) })
+        return sendJson(res, 200, { ok: true, ...mistakeToCard(db, await readJsonBody(req)) })
       }
       if (route === 'image' && req.method === 'POST') {
-        const saved = saveUserImage(DATA_DIR, await readBody(req))
+        // base64 贴图：与宿主 lib/index.js 的 image 路由同口径（IMAGE_MAX_BYTES * 2）。
+        const saved = saveUserImage(DATA_DIR, await readJsonBody(req, IMAGE_MAX_BYTES * 2))
         return sendJson(res, 200, {
           ok: true, ...saved,
           url: `/selfstudy/${IMAGE_URL_PREFIX}/${saved.relPath.slice(IMAGE_DIR.length + 1)}`,
@@ -310,11 +303,11 @@ const server = createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, docRoles: DOC_ROLES, conflictActions: CONFLICT_ACTIONS })
       }
       if (route === 'import/plan' && req.method === 'POST') {
-        const result = await planImport(db, { ...(await readBody(req)), mineruPath: MINERU })
+        const result = await planImport(db, { ...(await readJsonBody(req)), mineruPath: MINERU })
         return sendJson(res, result.ok === false ? 400 : 200, result)
       }
       if (route === 'vault/repair' && req.method === 'POST') {
-        const body = await readBody(req)
+        const body = await readJsonBody(req)
         const result = await repairVaultPointers(db, {
           vaultRoot: VAULT_ROOT,
           dryRun: body.dryRun !== false,
@@ -348,7 +341,7 @@ const server = createServer(async (req, res) => {
         return sendJson(res, 200, listCourse(db, { subjectId, phase: q.get('phase') ?? '' }))
       }
       if (route === 'study/course/ensure' && req.method === 'POST') {
-        const body = await readBody(req)
+        const body = await readJsonBody(req)
         return sendJson(res, 200, ensureCourse(db, {
           subjectId: String(body.subjectId ?? ''),
           phase: String(body.phase ?? ''),
@@ -359,7 +352,7 @@ const server = createServer(async (req, res) => {
         return sendJson(res, got.ok === false ? 404 : 200, got)
       }
       if (route === 'study/teach' && req.method === 'POST') {
-        const body = await readBody(req)
+        const body = await readJsonBody(req)
         return sendJson(res, 200, await teachLesson(db, null, {
           lessonId: String(body.lessonId ?? ''),
           vaultRoot: VAULT_ROOT,
@@ -367,24 +360,26 @@ const server = createServer(async (req, res) => {
         }))
       }
       if (route === 'study/explain' && req.method === 'POST') {
-        const body = await readBody(req)
+        // 讲解请求带整章正文，与宿主同口径放宽到 128 KiB。
+        const body = await readJsonBody(req, 128 * 1024)
         return sendJson(res, 200, await explainFurther(db, null, {
           lessonId: String(body.lessonId ?? ''),
           question: String(body.question ?? ''),
         }))
       }
       if (route === 'study/cards' && req.method === 'POST') {
-        const body = await readBody(req)
+        const body = await readJsonBody(req)
         return sendJson(res, 200, await extractLessonCards(db, null, {
           lessonId: String(body.lessonId ?? ''),
           dryRun: body.dryRun === true,
         }))
       }
       if (route === 'study/card' && req.method === 'POST') {
-        return sendJson(res, 200, addManualCard(db, await readBody(req)))
+        return sendJson(res, 200, addManualCard(db, await readJsonBody(req)))
       }
       if (route === 'study/feynman' && req.method === 'POST') {
-        const body = await readBody(req)
+        // 费曼解说同样带整段自述，与宿主同口径 128 KiB。
+        const body = await readJsonBody(req, 128 * 1024)
         return sendJson(res, 200, await gradeFeynman(db, null, {
           lessonId: String(body.lessonId ?? ''),
           note: String(body.note ?? ''),
@@ -392,7 +387,7 @@ const server = createServer(async (req, res) => {
         }))
       }
       if (route === 'study/lesson/complete' && req.method === 'POST') {
-        const body = await readBody(req)
+        const body = await readJsonBody(req)
         // completeLesson 的第二个参数是**字符串** lessonId，不是 options 对象。
         // 传对象会被 String() 化成 `[object Object]`，报「课节不存在：[object Object]」。
         return sendJson(res, 200, completeLesson(db, String(body.lessonId ?? '')))
@@ -403,7 +398,7 @@ const server = createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, totals: DEFAULT_TOTAL, typeOrder: TYPE_ORDER })
       }
       if (route === 'exam/blueprint' && (isRead || req.method === 'POST')) {
-        const body = req.method === 'POST' ? await readBody(req) : {}
+        const body = req.method === 'POST' ? await readJsonBody(req) : {}
         const subjectId = String(body.subject ?? q.get('subject') ?? '')
         if (!subjectId) return sendJson(res, 400, { ok: false, error: '缺少 subject 参数' })
         const sampleResourceId = String(body.sample ?? q.get('sample') ?? '')
@@ -430,7 +425,7 @@ const server = createServer(async (req, res) => {
         return sendJson(res, got.ok === false ? 404 : 200, got)
       }
       if (route === 'exam/new' && req.method === 'POST') {
-        const body = await readBody(req)
+        const body = await readJsonBody(req)
         const sampleResourceId = String(body.sampleResourceId ?? '')
         const sampleHtml = await readSampleHtml(VAULT_ROOT, sampleResourceId, db)
         return sendJson(res, 200, createExam(db, {
@@ -443,7 +438,7 @@ const server = createServer(async (req, res) => {
         }))
       }
       if (route === 'exam/delete' && req.method === 'POST') {
-        const body = await readBody(req)
+        const body = await readJsonBody(req)
         return sendJson(res, 200, { ok: true, ...deleteExam(db, body.id) })
       }
       if (route === 'exam/export' && isRead) {
@@ -467,7 +462,7 @@ const server = createServer(async (req, res) => {
         return
       }
       if (route === 'exam/mistake' && req.method === 'POST') {
-        return sendJson(res, 200, addExamMistake(db, await readBody(req)))
+        return sendJson(res, 200, addExamMistake(db, await readJsonBody(req)))
       }
       return sendJson(res, 404, { ok: false, error: `未知接口 ${req.method} ${route}` })
     }
@@ -525,7 +520,9 @@ const server = createServer(async (req, res) => {
     }
     return sendFile(res, join(ROOT, 'web'), rest)
   } catch (error) {
-    if (!res.headersSent) sendJson(res, 400, { ok: false, error: String(error?.message ?? error) })
+    // 与宿主同口径：读体超限是 413，其余错误仍是 400。
+    const status = Number(error?.statusCode) || 400
+    if (!res.headersSent) sendJson(res, status, { ok: false, error: String(error?.message ?? error) })
     else res.destroy()
   }
 })

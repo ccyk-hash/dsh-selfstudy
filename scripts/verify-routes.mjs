@@ -13,6 +13,7 @@
  *   ④ GET  ai/weights                → 200，能读回刚起草的行
  *   ⑤ POST ai/weights（手动打星）     → 200，且该行 locked=true
  *   ⑥ POST ai/weights/apply-diff     → 200，返回 summary 与 diff
+ *   ⑥b POST ai/weights/apply-diff    → 750 条 / 308 KB 大载荷放行；64 KiB 与 2 MiB 超限各回 413
  *   ⑦ POST ai/weights/lock           → 200，能解锁
  *   ⑧ POST ai/weights/extract(dryRun)→ 400 + AI_UNAVAILABLE（没有模型时的值，不是崩）
  *   ⑨ GET  POST_ONLY 路由            → 405（不再静默落 404）
@@ -199,6 +200,54 @@ try {
     const kept = (r.body.diff ?? []).find((d) => d.topic === '免费基取代')
     if (kept?.status === 'keptManual') ok('locked 行在 Diff 里被保留')
     else bad('locked 行在 Diff 里被保留', JSON.stringify(kept))
+  }
+
+  console.log('\n⑥b POST ai/weights/apply-diff 大载荷（750 条 > 150 KB）与超限拦截')
+  {
+    const bulkItems = Array.from({ length: 750 }, (_, idx) => ({
+      unitId: '',
+      topic: `批量压测知识点_${idx}_氨基酸与蛋白质空间构象及二面角分析`,
+      weight: (idx % 3) + 1,
+      evidence: {
+        reason: '离线信号起草压测：命中课件高频重点标记与章节核心概念',
+        questionTypes: ['简答题'],
+        examHits: idx % 2,
+        examScore: idx % 2,
+        docRole: 'slides',
+        cues: ['【重点】肽键平面具有部分双键性质，决定蛋白质主链二面角 φ 和 ψ 的构象范围'],
+      },
+    }))
+    const payload = { subjectId: subject, phase: 'final', items: bulkItems }
+    const payloadBytes = Buffer.byteLength(JSON.stringify(payload), 'utf8')
+    if (payloadBytes > 150 * 1024) ok('构造测试载荷 > 150 KB', `${payloadBytes} bytes`)
+    else bad('构造测试载荷 > 150 KB', `${payloadBytes} bytes`)
+
+    const bulkRes = await post('ai/weights/apply-diff', payload)
+    if (bulkRes.status === 200 && bulkRes.body?.ok === true && (bulkRes.body.written + bulkRes.body.skipped) === 750) {
+      ok('750 条大载荷 apply-diff 返回 200', `written=${bulkRes.body.written}, skipped=${bulkRes.body.skipped}`)
+    } else {
+      bad('750 条大载荷 apply-diff 返回 200', `${bulkRes.status} ${JSON.stringify(bulkRes.body)?.slice(0, 240)}`)
+    }
+
+    // 默认 64 KiB 路由拦截验证（以 ai/weights/lock 为例）
+    const oversizedDefault = await post('ai/weights/lock', { id: 'x'.repeat(70 * 1024), locked: true })
+    if (oversizedDefault.status === 413 && String(oversizedDefault.body?.error).includes('请求体超过')) {
+      ok('默认 64 KiB 路由超限返回 413', oversizedDefault.body.error)
+    } else {
+      bad('默认 64 KiB 路由超限返回 413', `${oversizedDefault.status} ${JSON.stringify(oversizedDefault.body)?.slice(0, 200)}`)
+    }
+
+    // 批量 2 MiB 上限拦截验证（防止 OOM）
+    const oversizedBulk = await post('ai/weights/apply-diff', {
+      subjectId: subject,
+      phase: 'final',
+      items: [{ unitId: '', topic: 'x'.repeat(2 * 1024 * 1024 + 1024), weight: 1 }],
+    })
+    if (oversizedBulk.status === 413 && String(oversizedBulk.body?.error).includes('请求体超过')) {
+      ok('批量 2 MiB 上限超限返回 413', oversizedBulk.body.error)
+    } else {
+      bad('批量 2 MiB 上限超限返回 413', `${oversizedBulk.status} ${JSON.stringify(oversizedBulk.body)?.slice(0, 200)}`)
+    }
   }
 
   console.log('\n⑦ POST ai/weights/lock')
