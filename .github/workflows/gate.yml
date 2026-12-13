@@ -40,7 +40,9 @@ jobs:
       #
       # 不入自动门禁的脚本（依赖本机真实库或本机夹具，CI 里必红）：
       #   verify-fsrs / verify-migration / verify-desk / verify-routes / verify-export --real   → 真实库
-      #   verify-import / verify-agent                                                          → fixtures/*.docx|*.pdf（.gitignore 挡住）
+      #   verify-import / verify-agent / verify-import-mineru-guard / verify-import-202        → fixtures/*.docx|*.pdf（.gitignore 挡住）
+      #   verify-import-e2e                                                                     → 真 MinerU + 40 页扫描件，分钟级
+      #   ui-probe-import                                                                       → 真 Chrome，手工跑
       - name: verify-ai
         run: node scripts/verify-ai.mjs
       - name: verify-course
@@ -59,5 +61,15 @@ jobs:
         run: node scripts/verify-export.mjs
       - name: verify-syllabus-miner
         run: node scripts/verify-syllabus-miner.mjs
+      - name: verify-import-jobs
+        run: node scripts/verify-import-jobs.mjs
+      - name: verify-import-api
+        run: node scripts/verify-import-api.mjs
+      - name: verify-import-desk
+        run: node scripts/verify-import-desk.mjs
+      # 前端导入链路：DOM 桩 + 真 serve-desk，验轮询节拍与重试预算。
+      # 不用浏览器，所以能进 CI；真浏览器那份是 ui-probe-import.mjs。
+      - name: verify-import-ui
+        run: node scripts/verify-import-ui.mjs
       - name: verify-syllabus-e2e
         run: node scripts/verify-syllabus-e2e.mjs

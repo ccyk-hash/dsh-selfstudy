@@ -238,8 +238,82 @@ export function impLog(message) {
   $('impLog').textContent = message
 }
 
+/** 轮询节拍与容错预算：单次网络抖动不该让一次已经跑了几分钟的解析白费。 */
+const IMPORT_POLL_MS = 1500
+const IMPORT_RETRY_MS = 2000
+const IMPORT_RETRY_MAX = 3
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * 清洗用户粘进输入框的路径。
+ *
+ * 从资源管理器「复制为路径」粘出来的是带引号的 `"D:\...\book.pdf"`，而从
+ * Word/网页抄出来常常带前导空格和不可见字符。这些字符会让后端 `existsSync`
+ * 直接判死，报「源文件不存在」——而用户看到的路径明明是对的。
+ *
+ * 顺序有讲究：**先 trim 再去引号**。反过来的话 `  "D:\a.pdf"` 打头的空格
+ * 会让 `^"` 锚不上，引号原样留在路径里。全角引号是同一个坑的另一种长相
+ * （中文输入法给的），一并收掉。
+ *
+ * @param {string} raw
+ * @returns {string}
+ */
+export function cleanSourcePath(raw) {
+  return String(raw ?? '')
+    .trim()
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+    // BOM、零宽空格、不换行空格：肉眼不可见，但会让路径匹配失败。
+    .replace(/[\uFEFF\u200B-\u200D\u00A0]/g, '')
+    .trim()
+}
+
+/**
+ * 轮询一个导入任务直到终态。
+ *
+ * 网络层的单次失败不算失败：宿主可能因为一次 GC 或长解析把连接晾过超时，
+ * 而任务本身还在跑。所以这里对**轮询请求**做有上限的重试，只有连续
+ * {@link IMPORT_RETRY_MAX} 次都拿不到响应才向上抛。任务自己报 `error` 时立刻
+ * 抛，不重试——那是确定性失败，重试只会让用户多等 6 秒。
+ *
+ * @param {string} jobId
+ * @param {(text: string) => void} onTick - 每次状态更新时的回调（写日志行）
+ * @returns {Promise<any>} 终态任务的 `result`（不是整份 job——调用方要的是
+ *   摘要，`version`/`units`/`warnings` 都在 `result` 里）
+ */
+async function waitImportJob(jobId, onTick) {
+  const t0 = Date.now()
+  let failures = 0
+  for (;;) {
+    let job = null
+    try {
+      const res = await api(`import/status?id=${encodeURIComponent(jobId)}`)
+      job = res.job
+      failures = 0
+    } catch (error) {
+      failures += 1
+      if (failures >= IMPORT_RETRY_MAX) throw error
+      // 这里刻意不贴 `error.message` 全文：`api()` 已经把它扩写成一整句可操作
+      // 提示，塞进这一行会挤成三行，而重试提示的价值只在「还在试、第几次」。
+      onTick(`轮询中断（${failures}/${IMPORT_RETRY_MAX}），${IMPORT_RETRY_MS / 1000}s 后重试…`)
+      await sleep(IMPORT_RETRY_MS)
+      continue
+    }
+
+    const secs = Math.round((Date.now() - t0) / 1000)
+    if (job.status === 'done') {
+      // `result` 缺失说明任务结束得不正常（服务端被掐、快照被回收）。这时候
+      // 返回 job 本体，让调用方读到 undefined 而不是静默当作成功。
+      return job.result ?? job
+    }
+    if (job.status === 'error') throw new Error(job.error || '导入失败')
+    onTick(`导入中（${secs}s）：${job.progress || '排队中…'}`)
+    await sleep(IMPORT_POLL_MS)
+  }
+}
+
 export async function runImport() {
-  const sourcePath = $('impPath').value.trim()
+  const sourcePath = cleanSourcePath($('impPath').value)
   const docRole = $('impRole').value
   const title = $('impTitle').value.trim()
   const pageOffset = Number($('impOffset').value) || 0
@@ -266,14 +340,37 @@ export async function runImport() {
       if (picked === 'skip') { impLog('按选择跳过，未写入任何内容'); return }
     }
 
-    impLog(`导入中…（扫描版 40 页约 3–4 分钟，请勿关闭页面）`)
-    const done = await api('import/commit', {
+    impLog('提交导入任务…')
+    const t0 = Date.now()
+    const started = await api('import/commit', {
       method: 'POST',
       body: { subjectId: state.subjectId, docRole, sourcePath, title, pageOffset, onConflict },
     })
-    const sum = done.summary ?? done
+
+    // 两条路都认：新契约回 jobId（异步），老契约直接回 units（同步）。
+    // 判断依据是「有没有 jobId」而不是「有没有 units」——异步任务完成时
+    // 也会带 units，反过来认会让轮询分支永远走不到。
+    let sum
+    if (started.jobId) {
+      sum = await waitImportJob(started.jobId, impLog)
+    } else {
+      sum = started.summary ?? started
+    }
+    // 任务快照里的 elapsedMs 是服务端的真实耗时；本地 t0 会把排队与网络往返
+    // 算进去，只在前者缺失时兜底。
+    sum = { ...sum, elapsedMs: sum.elapsedMs ?? Date.now() - t0 }
+
     impLog(`✔ 完成：v${sum.version} · ${sum.units} 单元 · ${sum.images} 裁图 · ${(sum.elapsedMs / 1000).toFixed(1)}s`)
-    toast('导入完成')
+    // 警告不是错误：内容已经落盘，但用户需要知道「哪几张裁图没取到」这类事，
+    // 否则他会以为资料是干净的，回头读到断图才来查。
+    if (Array.isArray(sum.warnings) && sum.warnings.length > 0) {
+      impLog($('impLog').textContent +
+        `\n⚠ ${sum.warnings.length} 条警告：${sum.warnings.slice(0, 3).join('；')}` +
+        `${sum.warnings.length > 3 ? ` …等 ${sum.warnings.length} 条` : ''}`)
+      toast(`导入完成，但有 ${sum.warnings.length} 条警告`, 'warn')
+    } else {
+      toast('导入完成')
+    }
     state_docs.current = null
     await loadResources()
   } catch (error) {
