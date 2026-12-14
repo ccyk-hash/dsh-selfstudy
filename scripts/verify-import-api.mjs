@@ -73,7 +73,6 @@ const scope = {
       return () => {}
     },
   },
-  connection: { requestRejection: () => undefined },
   effect(fn, label) {
     void fn
     void label

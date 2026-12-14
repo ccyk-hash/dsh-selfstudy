@@ -3,8 +3,9 @@
  *
  * It boots `lib/index.js` against a fake cordis context whose `webServer`
  * records the route, then drives the route handler with real
- * http.IncomingMessage-shaped requests so every branch (fence, 308, ping, asset,
- * traversal) is exercised without touching the running DSH process.
+ * http.IncomingMessage-shaped requests so every branch (308, ping, asset,
+ * traversal) is exercised without touching the running DSH process. Origin and
+ * credential checks belong to DSH WebServer before this prefix handler runs.
  *
  * Client half: the closure is evaluated against a stub `window` and a stub
  * `__ModuleLoader__`, then `apply` is run on a fake client ctx to prove the
@@ -41,14 +42,6 @@ function makeHostContext() {
         return () => {
           captured.registered = false
         }
-      },
-    },
-    connection: {
-      // Mirrors the real connection service: a cross-site request is rejected.
-      requestRejection(req) {
-        const site = req.headers['sec-fetch-site']
-        if (req.headers.origin !== undefined && site === 'cross-site') return 403
-        return undefined
       },
     },
     effect(fn, label) {
@@ -184,18 +177,18 @@ try {
 
 const route = captured.route
 
-// 2. Same-origin accepted, cross-site rejected with 403.
+// 2. DSH 0.3 WebServer owns origin/credential admission. The fake scope has no
+// `connection` service, so a handler that still expects the removed
+// requestRejection API would fail the same-origin request below.
 try {
   const same = await request(route, {
     headers: { origin: 'http://127.0.0.1:11331', 'sec-fetch-site': 'same-origin' },
   })
-  const cross = await request(route, {
-    headers: { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' },
-  })
   if (same.status === 200) ok('同源 /selfstudy/api/ping → 200', same.status)
   else bad('同源 /selfstudy/api/ping → 200', `${same.status} ${same.body.slice(0, 120)}`)
-  if (cross.status === 403) ok('跨站 /selfstudy/api/ping → 403', cross.status)
-  else bad('跨站 /selfstudy/api/ping → 403', `${cross.status} ${cross.body.slice(0, 120)}`)
+  const hostSource = readFileSync(join(ROOT, 'lib/index.js'), 'utf8')
+  if (!hostSource.includes('requestRejection')) ok('宿主不依赖已移除的 requestRejection', '')
+  else bad('宿主不依赖已移除的 requestRejection', 'lib/index.js')
 
   const payload = JSON.parse(same.body)
   if (payload.greeting === 'hello selfstudy') ok('ping.greeting === "hello selfstudy"', '')

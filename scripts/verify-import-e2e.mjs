@@ -69,7 +69,6 @@ const captured = { route: null }
 const scope = {
   effects: [],
   webServer: { register(r) { captured.route = r; return () => {} } },
-  connection: { requestRejection: () => undefined },
   effect() { return () => {} },
   logger: { info: () => {}, warn: () => {} },
   get: (n) => (n === 'webServer' ? scope.webServer : undefined),
