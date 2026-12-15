@@ -876,6 +876,7 @@ export const FE_TEXT = {
 }
 export const studyState = {
   phase: 'midterm',
+  scopeKey: '',     // `${subjectId}::${phase}`，切换学科/阶段时重置展开态
   tree: null,
   open: new Set(),
   unit: null,       // { id, title, lessonId, weight, fileRelPath, subjectId }
@@ -889,21 +890,47 @@ export function unitKey(resourceId, unitId) { return `${resourceId}::${unitId}` 
 
 export async function loadTree() {
   if (!state.subjectId) {
+    studyState.scopeKey = ''
     studyState.tree = null
+    studyState.open.clear()
     renderTree()
+    syncNextButton()
     return
   }
   const archived = ''
   const res = await api(`study/tree?subject=${encodeURIComponent(state.subjectId)}&phase=${studyState.phase}${archived}`)
+  const nextScope = `${state.subjectId}::${studyState.phase}`
+  const validIds = new Set((res.resources ?? []).map((r) => r.id))
+  if (studyState.scopeKey !== nextScope) {
+    studyState.open.clear()
+    studyState.scopeKey = nextScope
+  } else {
+    for (const id of [...studyState.open]) {
+      if (!validIds.has(id)) studyState.open.delete(id)
+    }
+  }
+  if (studyState.unit?.resourceId && validIds.has(studyState.unit.resourceId)) {
+    studyState.open.add(studyState.unit.resourceId)
+  }
+  if ((res.resources?.length ?? 0) === 1) {
+    studyState.open.add(res.resources[0].id)
+  }
   studyState.tree = res
-  for (const r of res.resources) studyState.open.add(r.id)
   renderTree()
+  syncNextButton()
 }
 
 export function renderTree() {
   const tree = studyState.tree
   const host = $('treeList')
   const tot = $('treeTotals')
+  const toggleAllBtn = $('treeToggleAll')
+  if (toggleAllBtn) {
+    const resList = tree?.resources ?? []
+    const allOpen = resList.length > 0 && resList.every((r) => studyState.open.has(r.id))
+    toggleAllBtn.disabled = resList.length === 0
+    toggleAllBtn.textContent = allOpen ? '全部收起' : '全部展开'
+  }
   if (!tree || tree.resources.length === 0) {
     host.innerHTML = ''
     tot.innerHTML = ''
@@ -938,12 +965,15 @@ export function renderTree() {
           <span class="w">${esc(badge)}</span>
         </div>`
     }).join('')
+    const learnable = res.units.filter((u) => u.weight > 0)
+    const doneCount = learnable.filter((u) => u.lesson?.status === 'completed').length
+    const progressText = learnable.length > 0 ? ` · 已学 ${doneCount}/${learnable.length}` : ''
     return `
       <div class="tnode" data-node="${esc(res.id)}">
         <div class="thead" role="button" tabindex="0" data-toggle="${esc(res.id)}">
           <span class="caret">${open ? '▾' : '▸'}</span>
           <span>${esc(res.title)}</span>
-          <span class="role">${esc(ROLE_LABEL[res.docRole] ?? res.docRole)} · v${res.version} · ${res.units.length} 单元</span>
+          <span class="role">${esc(ROLE_LABEL[res.docRole] ?? res.docRole)} · v${res.version} · ${res.units.length} 单元${esc(progressText)}</span>
         </div>
         <div class="tbody" ${open ? '' : 'hidden'}>${units || '<div class="note" style="padding:6px">这份资料还没有切出单元</div>'}</div>
       </div>`
@@ -959,12 +989,49 @@ export function findUnit(unitId) {
   return null
 }
 
+export function findNextUnit(currentUnitId) {
+  const tree = studyState.tree
+  if (!tree) return null
+  const flat = []
+  for (const res of tree.resources ?? []) {
+    for (const u of res.units ?? []) flat.push({ res, unit: u })
+  }
+  const idx = flat.findIndex((item) => item.unit.id === currentUnitId)
+  if (idx < 0) return null
+  for (let i = idx + 1; i < flat.length; i += 1) {
+    if (Number(flat[i].unit.weight) > 0) return flat[i]
+  }
+  return null
+}
+
+export function syncNextButton() {
+  const btn = $('lesNext')
+  if (!btn) return
+  const u = studyState.unit
+  const next = u ? findNextUnit(u.id) : null
+  btn.disabled = !next
+  btn.title = next ? `下一节：${next.unit.title}` : '已经是最后一节'
+}
+
+export function goNextLesson() {
+  const u = studyState.unit
+  if (!u) return
+  const next = findNextUnit(u.id)
+  if (!next) { toast('已经是最后一节'); return }
+  selectUnit(next.unit.id)
+}
+
 export function selectUnit(unitId) {
   const hit = findUnit(unitId)
   if (!hit) return
+  studyState.open.add(hit.res.id)
   studyState.unit = { ...hit.unit, resourceId: hit.res.id }
   studyState.view = 'lesson'
   renderTree()
+  document.querySelector(`#treeList .tunit[data-unit="${CSS.escape(String(unitId))}"]`)
+    ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  const rightBody = document.querySelector('#panel-study .split > .pane:nth-child(2) > .body')
+  if (rightBody) rightBody.scrollTop = 0
   openLesson()
 }
 
@@ -986,7 +1053,7 @@ export function renderLesson(lesson) {
   if (studyState.view === 'origin') return
 
   if (!lesson.content) {
-    body.innerHTML = '<p class="note" style="margin:0">还没有讲义：点「AI 自学」按权重生成，或直接「原文」自己读。</p>'
+    body.innerHTML = '<p class="note" style="margin:0">还没有讲义：点「AI 自学」按权重生成，或点「原文」阅读并直接「出卡」。</p>'
     return
   }
   renderMarkdown(body, lesson.content, { subjectId: state.subjectId })
@@ -995,6 +1062,7 @@ export function renderLesson(lesson) {
 export async function openLesson() {
   const u = studyState.unit
   if (!u) return
+  syncNextButton()
   $('lesEmpty').hidden = true
   $('lesWrap').hidden = false
   $('lesHead').textContent = u.title
@@ -1116,13 +1184,15 @@ export async function askFurther() {
 export async function makeCards() {
   const u = studyState.unit
   if (!u?.lesson?.id) { toast('先「生成课程」', true); return }
+  const source = studyState.view === 'origin' ? 'origin' : 'auto'
   $('lesCards').disabled = true
-  toast('正在按权重出卡…')
+  toast(source === 'origin' ? '正在按原文出卡…' : '正在按权重出卡…')
   try {
-    const res = await api('study/cards', { method: 'POST', body: { lessonId: u.lesson.id } })
+    const res = await api('study/cards', { method: 'POST', body: { lessonId: u.lesson.id, source } })
     if (!res.ok) { toast(res.reason, true); return }
+    const via = res.source === 'origin' ? '（按原文）' : '（按讲义）'
     const extra = res.duplicates ? `，跳过重复 ${res.duplicates}` : ''
-    toast(`写入 ${res.written} 张待审卡${extra}${res.inBand ? '' : '（张数超出权重区间）'}`)
+    toast(`写入 ${res.written} 张待审卡${via}${extra}${res.inBand ? '' : '（张数超出权重区间）'}`)
     await loadTree()
     await loadDashboard().catch(() => {})
   } catch (error) {
@@ -1191,8 +1261,10 @@ export async function markDone() {
     const res = await api('study/lesson/complete', { method: 'POST', body: { lessonId: u.lesson.id } })
     if (!res.ok) { toast(res.reason ?? '标记失败', true); return }
     toast('已标记学完')
-    await openLesson()
     await loadTree()
+    const hit = findUnit(u.id)
+    if (hit) studyState.unit = { ...hit.unit, resourceId: hit.res.id }
+    await openLesson()
     await loadDashboard().catch(() => {})
   } catch (error) { toast(error.message, true) }
 }
@@ -1342,6 +1414,15 @@ export function wire() {
 
   $('treeReload').addEventListener('click', () => { stLog(''); loadTree().catch((e) => toast(e.message, true)) })
 
+  $('treeToggleAll')?.addEventListener('click', () => {
+    const resList = studyState.tree?.resources ?? []
+    if (resList.length === 0) return
+    const allOpen = resList.every((r) => studyState.open.has(r.id))
+    if (allOpen) studyState.open.clear()
+    else for (const r of resList) studyState.open.add(r.id)
+    renderTree()
+  })
+
   $('treeEnsure').addEventListener('click', () => ensureCourse())
 
   $('treePhase').addEventListener('change', (event) => {
@@ -1377,6 +1458,8 @@ export function wire() {
   $('lesAsk').addEventListener('click', () => askFurther())
 
   $('lesDone').addEventListener('click', () => markDone())
+
+  $('lesNext')?.addEventListener('click', () => goNextLesson())
 
   $('lesFeyn').addEventListener('click', () => gradeFeyn())
 

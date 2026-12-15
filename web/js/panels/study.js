@@ -5,6 +5,7 @@ export default `      <section id="panel-study" hidden>
             <header>
               <span id="treeHead">自学路线</span>
               <span class="spacer" style="flex: 1"></span>
+              <button id="treeToggleAll" class="mini" title="展开或收起全部资料">全部展开</button>
               <button id="treeReload" title="重新读取资料与权重">刷新</button>
             </header>
             <div class="body">
@@ -41,6 +42,7 @@ export default `      <section id="panel-study" hidden>
                   <button id="lesReTeach" title="忽略已有讲义，重新生成">重讲</button>
                   <button id="lesCards">出卡</button>
                   <button id="lesDone">标记学完</button>
+                  <button id="lesNext" title="切换到下一节">下一节</button>
                 </div>
 
                 <div class="lesbody" id="lesBody" hidden></div>

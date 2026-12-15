@@ -446,6 +446,8 @@ const server = createServer(async (req, res) => {
         const body = await readJsonBody(req)
         return sendJson(res, 200, await extractLessonCards(db, null, {
           lessonId: String(body.lessonId ?? ''),
+          vaultRoot: VAULT_ROOT,
+          source: body.source === 'origin' || body.source === 'lesson' ? body.source : 'auto',
           dryRun: body.dryRun === true,
         }))
       }

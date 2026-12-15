@@ -159,6 +159,10 @@ function cardsAnswer(n, tag = '') {
   return JSON.stringify(rows)
 }
 
+function promptOf(options) {
+  return String(options?.messages?.[0]?.content?.[0]?.text ?? '')
+}
+
 /* ───────────────── ① 树 ───────────────── */
 section('① 自学树按权重着色')
 {
@@ -301,6 +305,112 @@ section('③b HTML 单元摘录不含标签与 CSS')
     .filter((needle) => body.includes(needle))
   if (dirty.length === 0) ok('摘录不含标签/CSS/脚本')
   else bad('摘录不含标签/CSS/脚本', dirty.join(','))
+}
+
+/* ───────────────── ③c 原文直出卡（T3） ───────────────── */
+section('③c 原文直出卡与来源选择')
+{
+  const ORIGIN_SUB = 'chem-origin'
+  const originDir = join(vaultRoot, ORIGIN_SUB, 'notes', 'res_origin_1', 'chapters')
+  mkdirSync(originDir, { recursive: true })
+  const originText = [
+    '# 第三章 亲核取代反应', '',
+    '教材原文独有标记：亲核试剂从离去基团背面进攻，生成构型翻转的产物。', '',
+  ].join('\n')
+  writeFileSync(join(originDir, '0001_origin.md'), originText, 'utf8')
+  db.prepare('INSERT INTO subjects (id, name, term, study_phase, status) VALUES (?,?,?,?,?)')
+    .run(ORIGIN_SUB, '原文出卡验证', '2026 秋', 'final', 'active')
+  db.prepare(`
+    INSERT INTO resources (id, subject_id, doc_role, title, source_format, source_path,
+      file_hash, file_size, page_offset, vault_rel_dir, status, version, created, updated)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+  `).run('res_origin_1', ORIGIN_SUB, 'notes', '亲核取代原文', 'md', 'C:/fixtures/origin.md',
+    'hash-origin-1', 2048, 0, 'notes/res_origin_1', 'canonical', 1, T, T)
+  db.prepare(`
+    INSERT INTO resource_units (id, resource_id, seq, unit_type, title, file_rel_path, page_start, page_end, updated)
+    VALUES (?,?,?,?,?,?,?,?,?)
+  `).run('u_origin', 'res_origin_1', 1, 'section', '第三章 亲核取代反应',
+    'notes/res_origin_1/chapters/0001_origin.md', 1, 1, T)
+  ai.upsertTopicWeights(db, {
+    subjectId: ORIGIN_SUB, phase: 'final', sourceType: 'manual',
+    items: [{ topic: '第三章 亲核取代反应', weight: 1, unitId: 'u_origin' }],
+  })
+  const built = course.ensureCourse(db, { subjectId: ORIGIN_SUB, phase: 'final' })
+  const originLesson = course.listCourse(db, { subjectId: ORIGIN_SUB, phase: 'final' })
+    .lessons.find((l) => l.unitId === 'u_origin')
+  if (built.ok === true && originLesson) ok('原文夹具建课成功且初始无讲义', originLesson.id)
+  else bad('原文夹具建课成功且初始无讲义', JSON.stringify(built))
+  const originLessonId = originLesson?.id ?? ''
+
+  // auto：无讲义时直接读 vaultRoot 下的单元 .md 出卡，返回值明确标 origin。
+  const autoLlm = fakeLlmSequence([cardsAnswer(2, '原文自动')])
+  const auto = await course.extractLessonCards(db, aiScope(autoLlm), {
+    lessonId: originLessonId, vaultRoot, source: 'auto',
+  })
+  if (auto.ok === true && auto.source === 'origin' && auto.written > 0) {
+    ok('无讲义时 auto 直接按原文出卡成功', `source=${auto.source}, written=${auto.written}`)
+  } else bad('无讲义时 auto 直接按原文出卡成功', JSON.stringify(auto))
+  const autoPrompt = promptOf(fakeLlmSequence.lastOptions)
+  if (autoPrompt.includes('教材/课件原文拆成记忆卡片') && autoPrompt.includes('原文：') &&
+      autoPrompt.includes('亲核试剂从离去基团背面进攻')) {
+    ok('原文出卡使用原文专用提示词并包含单元 .md 内容')
+  } else bad('原文出卡使用原文专用提示词并包含单元 .md 内容', autoPrompt.slice(0, 180))
+  const stillEmpty = course.getLesson(db, originLessonId)
+  if (stillEmpty.ok === true && stillEmpty.lesson.content === '') ok('原文直出卡不回写讲义内容')
+  else bad('原文直出卡不回写讲义内容', JSON.stringify(stillEmpty.lesson?.content))
+
+  // 原文可读、无模型：仍如实返回 AI_UNAVAILABLE，而不是误报为无内容。
+  const noModel = await course.extractLessonCards(db, OFFLINE, {
+    lessonId: originLessonId, vaultRoot, source: 'auto',
+  })
+  if (noModel.ok === false && noModel.code === 'AI_UNAVAILABLE') ok('有原文但无模型时返回 AI_UNAVAILABLE')
+  else bad('有原文但无模型时返回 AI_UNAVAILABLE', JSON.stringify(noModel))
+
+  // 兼容门禁：无讲义且没有 vaultRoot 时，auto 仍返回 NO_CONTENT；显式 lesson 同理。
+  const noVault = await course.extractLessonCards(db, aiScope(fakeLlmSequence([cardsAnswer(2, '不应写入')])), {
+    lessonId: originLessonId, source: 'auto',
+  })
+  if (noVault.ok === false && noVault.code === 'NO_CONTENT') {
+    ok('无讲义且未传 vaultRoot 时 auto 保持 NO_CONTENT', noVault.reason)
+  } else bad('无讲义且未传 vaultRoot 时 auto 保持 NO_CONTENT', JSON.stringify(noVault))
+  const onlyLesson = await course.extractLessonCards(db, aiScope(fakeLlmSequence([cardsAnswer(2, '不应写入')])), {
+    lessonId: originLessonId, vaultRoot, source: 'lesson',
+  })
+  if (onlyLesson.ok === false && onlyLesson.code === 'NO_CONTENT' && onlyLesson.reason.includes('还没有讲义')) {
+    ok('显式 source=lesson 且无讲义时返回 NO_CONTENT', onlyLesson.reason)
+  } else bad('显式 source=lesson 且无讲义时返回 NO_CONTENT', JSON.stringify(onlyLesson))
+
+  // 给同一课节写入一份专属讲义，验证显式 origin 会忽略讲义、仍读 .md 原文。
+  const lectureText = '## 专属讲义\n\n讲义独有标记：这是已经生成的课堂摘要。'
+  db.prepare('UPDATE study_lessons SET content_md = ? WHERE id = ?').run(lectureText, originLessonId)
+  const explicitLlm = fakeLlmSequence([cardsAnswer(2, '原文显式')])
+  const explicit = await course.extractLessonCards(db, aiScope(explicitLlm), {
+    lessonId: originLessonId, vaultRoot, source: 'origin',
+  })
+  if (explicit.ok === true && explicit.source === 'origin' && explicit.written > 0) {
+    ok('已有讲义时显式 source=origin 仍按原文出卡成功', `source=${explicit.source}, written=${explicit.written}`)
+  } else bad('已有讲义时显式 source=origin 仍按原文出卡成功', JSON.stringify(explicit))
+  const explicitPrompt = promptOf(fakeLlmSequence.lastOptions)
+  if (explicitPrompt.includes('亲核试剂从离去基团背面进攻') && !explicitPrompt.includes('讲义独有标记')) {
+    ok('显式 origin 的提示词包含原文且不含已生成讲义')
+  } else bad('显式 origin 的提示词包含原文且不含已生成讲义')
+
+  // auto 遇到非空讲义时回到 lesson；dryRun 也返回 source，且不写库。
+  const dryLlm = fakeLlmSequence([cardsAnswer(2, '讲义自动')])
+  const lectureDry = await course.extractLessonCards(db, aiScope(dryLlm), {
+    lessonId: originLessonId, vaultRoot, source: 'auto', dryRun: true,
+  })
+  const dryPrompt = promptOf(fakeLlmSequence.lastOptions)
+  if (lectureDry.ok === true && lectureDry.source === 'lesson' && lectureDry.dryRun === true) {
+    ok('有讲义时 auto 选择 lesson 且 dryRun 返回 source', `source=${lectureDry.source}`)
+  } else bad('有讲义时 auto 选择 lesson 且 dryRun 返回 source', JSON.stringify(lectureDry))
+  if (dryPrompt.includes('自学讲义拆成记忆卡片') && dryPrompt.includes('讲义：') &&
+      dryPrompt.includes('讲义独有标记') && !dryPrompt.includes('亲核试剂从离去基团背面进攻')) {
+    ok('auto 命中讲义时使用讲义提示词且不混入原文')
+  } else bad('auto 命中讲义时使用讲义提示词且不混入原文')
+  const originCards = db.prepare("SELECT COUNT(*) AS n FROM cards WHERE unit_id = 'u_origin' AND audit = 'pending'").get()
+  if (Number(originCards.n) === 4) ok('原文出卡写入待审队列且 dryRun 未落库', `${originCards.n} 张`)
+  else bad('原文出卡写入待审队列且 dryRun 未落库', `${originCards.n} 张`)
 }
 
 /* ───────────────── ④ 出卡张数 ───────────────── */
